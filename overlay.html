@@ -18,7 +18,8 @@
 <body>
 <canvas id="c"></canvas>
 <div id="audioHint">🔇 クリックで効果音をON（OBSでは不要です）</div>
-<script src="common.js"></script>
+<!-- common.js は毎回新しく読み込む（OBSが古いファイルを覚えたまま使わないように、URLの後ろに時刻を付ける） -->
+<script>document.write('<script src="common.js?t=' + Date.now() + '"><\/script>');</script>
 <script>
 'use strict';
 /* =========================================================
@@ -59,7 +60,7 @@ const sendState = () => send({ type: 'state', showingId: showing() ? cur.id : nu
 
 ch.onmessage = async (e) => {
   const m = e.data || {};
-  maroCheckVersion(m.ver);                                           // ドックのほうが新しければ読み込み直す
+  if (typeof maroCheckVersion === 'function') maroCheckVersion(m.ver);   // ドックのほうが新しければ読み込み直す（古い common.js でも止まらないように）
   try {
     switch (m.type) {
       case 'ping':      send({ type: 'pong' }); sendState(); break;
@@ -181,6 +182,11 @@ async function showImage(m) {
   cur = { img, iw: img.width, ih: img.height, id: m.id };
   effect = null;
   layout();
+  nokkoIn = null;
+  if (anim === 'slide') {
+    const D = 600 / settings.speed;                    // マロのスライドの長さ
+    nokkoIn = { t0: performance.now() + D * 0.45, dur: D * 1.1, dir: slideDir };
+  }
   if (anim === 'rise') {                // 下に少しだけ見せて待機
     riseFrom = 0;
     riseTo = Math.min(Math.round(H * 0.16), cur.fullH);
@@ -207,7 +213,24 @@ function drawCard(x, y, w, h, src) {
   shadowOff();
 }
 /* マロ全体を描く（画面からはみ出した部分は映らない） */
-function drawFull(x, y) { drawCard(x, y, cur.w, cur.fullH, cur.img); drawNokko(x, y, cur.w, cur.fullH); }
+function drawFull(x, y, withNokko = true) {
+  drawCard(x, y, cur.w, cur.fullH, cur.img);
+  // スライドで入ってくる間は、マロとは別に遅れて動かす。それ以外はマロと一緒に動く
+  const dx = nokkoIn ? nokkoInDx(performance.now()) : x - cur.x;
+  if (withNokko) drawNokko(cur.x, y, cur.w, cur.fullH, 1, 0, dx);
+}
+
+/* スライドで入ってくるマロのしののっこは、マロより少し遅れてイーズアウトで入ってくる */
+let nokkoIn = null;            // {t0, dur, dir}
+function nokkoInDx(now) {
+  if (!nokkoIn || !cur) return 0;
+  const k = (now - nokkoIn.t0) / nokkoIn.dur;
+  const pad = 40 * U() + nokkoSize(cur.w);
+  const from = nokkoIn.dir > 0 ? W - cur.x + pad : -(cur.x + cur.w + pad);   // マロと同じ側の画面の外から
+  if (k <= 0) return from;
+  if (k >= 1) { nokkoIn = null; return 0; }
+  return from * Math.pow(1 - k, 3);                                           // イーズアウト（だんだんゆっくり止まる）
+}
 
 /* しののっこ：マロの右下の角に少しだけかぶせて表示する。
  * 画面の右や下からはみ出しそうなときは内側に寄せる。マロが画面の下に隠れているときは一緒に隠れる */
@@ -215,14 +238,17 @@ const nokkoImg = new Image(); nokkoImg.src = NOKKO_ICON_L;
 function nokkoSize(w) { return Math.round(clamp(w * 0.14, 44 * U(), 120 * U())); }
 function nokkoRect(x, y, w, fullH) {
   const s = nokkoSize(w);
-  const left = Math.min(x + w - s * 0.35, W - s - 4 * U());           // 画面の右からはみ出さない
-  let top = Math.min(y + fullH - s * 0.4, H - s * 0.95);              // 画面の下からほとんどはみ出さない
+  const OVER = 0.66;                                                  // マロに重ねる割合（大きいほど深く重なる）
+  const left = Math.min(x + w - s * OVER, W - s - 4 * U());           // 画面の右からはみ出さない
+  let top = Math.min(y + fullH - s * OVER, H - s * 0.95);             // 画面の下からほとんどはみ出さない
   top = Math.max(top, y);                         // マロより上には出さない
   return { x: Math.round(left), y: Math.round(top), s };
 }
-function drawNokko(x, y, w, fullH, alpha = 1, lift = 0) {
+function drawNokko(x, y, w, fullH, alpha = 1, lift = 0, dx = 0) {
   if (!settings.nokko || !nokkoImg.complete || alpha <= 0) return;
-  const r = nokkoRect(x, y, w, fullH);
+  const r = nokkoRect(x, y, w, fullH);                 // 位置は止まっているときの場所で決めてから、横に dx ずらす
+  r.x += Math.round(dx);
+  if (r.x >= W || r.x + r.s <= 0) return;
   if (r.y >= H) return;
   ctx.save();
   ctx.globalAlpha *= alpha;
@@ -731,7 +757,7 @@ function frame(now) {
       if (slideOld) {
         const ox = Math.round(slideOld.x + outD * e);
         drawCard(ox, slideOld.y, slideOld.w, slideOld.h, slideOld.c);
-        drawNokko(ox, slideOld.top, slideOld.w, slideOld.fullH);
+        drawNokko(slideOld.x, slideOld.top, slideOld.w, slideOld.fullH, 1, 0, ox - slideOld.x);
       }
       drawFull(Math.round(cur.x + inD * (1 - e)), y);
       if (k >= 1) { mode = 'show'; slideOld = null; }
