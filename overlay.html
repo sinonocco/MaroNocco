@@ -62,7 +62,7 @@ ch.onmessage = async (e) => {
   try {
     switch (m.type) {
       case 'ping':      send({ type: 'pong' }); sendState(); break;
-      case 'settings':  settings = { ...settings, ...m.settings }; layout(); sendState(); break;
+      case 'settings':  applySettings(m.settings); break;
       case 'sounds':    await loadSounds(m.sounds || {}); break;
       case 'show':      await showImage(m); break;
       case 'hide':      hideNow(); break;
@@ -125,6 +125,20 @@ function layout() {
   if (oldMax) { const k = maxT() / oldMax; tPos *= k; tTgt *= k; }   // 大きさを変えても同じ位置関係を保つ
 }
 function maxT() { return cur ? H + cur.fullH : 1; }
+
+/* 設定が変わったとき：表示中のマロにもすぐ反映する */
+function applySettings(ns) {
+  const live = showing() && !effect && cur.fullH;
+  const prevPos = settings.position;
+  const wasHome = live && mode !== 'rise' && Math.abs(tTgt - homeT()) < 2;   // いま「いつもの位置」にいるか
+  settings = { ...settings, ...ns };
+  layout();
+  if (live) {
+    if (settings.position !== prevPos) tTgt = homeT();            // 縦の位置を変えた → 新しい位置へなめらかに動く
+    else if (wasHome) { tTgt = tPos = homeT(); }                  // 大きさを変えても位置はそろえたまま
+  }
+  sendState();
+}
 function homeT() { return H - cur.homeY; }
 function scrollByPx(d) {
   if (!showing() || effect || !d) return;
@@ -160,7 +174,7 @@ async function showImage(m) {
   let anim = m.anim;
   if (anim === 'slide') {
     const v = (showing() && !effect) ? visRect() : null;
-    if (v) { slideOld = { c: snapshot(v), x: v.x, y: v.y, w: v.w, h: v.h }; slideDir = m.dir < 0 ? -1 : 1; }
+    if (v) { slideOld = { c: snapshot(v), x: v.x, y: v.y, w: v.w, h: v.h, top: H - tPos, fullH: cur.fullH }; slideDir = m.dir < 0 ? -1 : 1; }
     else anim = 'pop';
   }
   cur = { img, iw: img.width, ih: img.height, id: m.id };
@@ -192,7 +206,29 @@ function drawCard(x, y, w, h, src) {
   shadowOff();
 }
 /* マロ全体を描く（画面からはみ出した部分は映らない） */
-function drawFull(x, y) { drawCard(x, y, cur.w, cur.fullH, cur.img); }
+function drawFull(x, y) { drawCard(x, y, cur.w, cur.fullH, cur.img); drawNokko(x, y, cur.w, cur.fullH); }
+
+/* しののっこ：マロの右下の角に少しだけかぶせて表示する。
+ * 画面の右や下からはみ出しそうなときは内側に寄せる。マロが画面の下に隠れているときは一緒に隠れる */
+const nokkoImg = new Image(); nokkoImg.src = NOKKO_ICON_L;
+function nokkoSize(w) { return Math.round(clamp(w * 0.14, 44 * U(), 120 * U())); }
+function nokkoRect(x, y, w, fullH) {
+  const s = nokkoSize(w);
+  const left = Math.min(x + w - s * 0.35, W - s - 4 * U());           // 画面の右からはみ出さない
+  let top = Math.min(y + fullH - s * 0.4, H - s * 0.95);              // 画面の下からほとんどはみ出さない
+  top = Math.max(top, y);                         // マロより上には出さない
+  return { x: Math.round(left), y: Math.round(top), s };
+}
+function drawNokko(x, y, w, fullH, alpha = 1, lift = 0) {
+  if (!settings.nokko || !nokkoImg.complete || alpha <= 0) return;
+  const r = nokkoRect(x, y, w, fullH);
+  if (r.y >= H) return;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 8 * U(); ctx.shadowOffsetY = 3 * U();
+  ctx.drawImage(nokkoImg, r.x, r.y - lift, r.s, r.s);
+  ctx.restore();
+}
 
 /* 画面に見えている部分 */
 function visRect() {
@@ -389,7 +425,9 @@ function startEffect(kind) {
   rect = { x: v.x, y: v.y, w: v.w, h: v.h };
   const dur = EFFECTS[kind].dur / settings.speed;
   const maker = { burn: burnEffect, shine: shineEffect, poof: poofEffect }[kind];
+  const nk = { x: cur.x, y: H - tPos, w: cur.w, fullH: cur.fullH };
   effect = maker(dur, snapshot(v));
+  effect.nokko = nk; effect.t0 = performance.now();
   effect.kind = kind;
   playSound(kind, dur, kind === 'poof' ? dur * 0.1 : 0);
   sendState();
@@ -659,6 +697,10 @@ function frame(now) {
     const y = Math.round(H - tPos);
     if (effect) {
       effect.draw(now);
+      if (effect.nokko) {                               // しののっこは、ぴょんと跳ねてフェードアウト
+        const k = (now - effect.t0) / 1000 / 0.45;
+        if (k < 1) drawNokko(effect.nokko.x, effect.nokko.y, effect.nokko.w, effect.nokko.fullH, 1 - k, Math.sin(Math.min(1, k) * Math.PI) * 18 * U());
+      }
       if (effect.done) finishEffect();
     } else if (mode === 'appear') {                    // ポンと出る
       const k = Math.min(1, (now - modeT0) / 380);
@@ -681,11 +723,15 @@ function frame(now) {
     } else if (mode === 'slide') {                     // 横にスライドして切り替え
       const k = Math.min(1, (now - modeT0) / (600 / settings.speed));
       const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
-      const pad = 40 * U();
+      const pad = 40 * U() + (settings.nokko ? nokkoSize(Math.max(cur.w, slideOld ? slideOld.w : 0)) : 0);
       // 次へ：前のマロは左へ出て、新しいマロは右から入る（前へはその逆）
       const outD = slideOld ? (slideDir > 0 ? -(slideOld.x + slideOld.w) - pad : W - slideOld.x + pad) : 0;
       const inD = slideDir > 0 ? W - cur.x + pad : -(cur.x + cur.w) - pad;
-      if (slideOld) drawCard(Math.round(slideOld.x + outD * e), slideOld.y, slideOld.w, slideOld.h, slideOld.c);
+      if (slideOld) {
+        const ox = Math.round(slideOld.x + outD * e);
+        drawCard(ox, slideOld.y, slideOld.w, slideOld.h, slideOld.c);
+        drawNokko(ox, slideOld.top, slideOld.w, slideOld.fullH);
+      }
       drawFull(Math.round(cur.x + inD * (1 - e)), y);
       if (k >= 1) { mode = 'show'; slideOld = null; }
     } else if (mode === 'show') {
