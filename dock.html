@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>マロのっこ 操作ドック</title>
+<style>
+  :root {
+    --bg: #1f2029; --panel: #2a2b37; --line: #3b3d4d; --text: #e9e9f1; --sub: #a3a5b8;
+    --accent: #ff8fb7; --ok: #4fd18b; --ng: #ff3b4f; --done: #3fbf7f;
+    --burn: #ff7a3c; --shine: #f6c945; --poof: #9fb3c8;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  body { padding: 8px; min-width: 240px; user-select: none; }
+  button { font: inherit; color: inherit; background: #3a3c4c; border: 1px solid #4a4c60; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #474a5e; }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: .4; cursor: default; }
+  .kbd { display: inline-block; font-size: 10px; padding: 0 5px; border: 1px solid #ffffff40; border-radius: 4px; margin-left: 4px; opacity: .75; vertical-align: 1px; white-space: nowrap; }
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track { background: #15161d; border-radius: 6px; }
+  ::-webkit-scrollbar-thumb { background: #5a5d75; border-radius: 6px; border: 2px solid #15161d; }
+  ::-webkit-scrollbar-thumb:hover { background: #7a7e9a; }
+
+  header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  header h1 { font-size: 15px; margin: 0; flex: 1; letter-spacing: .03em; display: flex; align-items: center; gap: 6px; }
+  header h1 img.nokko { width: 30px; height: 30px; flex: none; margin: -3px 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #777; flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .dot.off { background: #ff5d6c; box-shadow: 0 0 6px #ff5d6c; }
+  #connText { color: var(--sub); font-size: 11px; }
+  #connText.air { color: #fff; background: var(--ng); font-weight: 800; padding: 1px 8px; border-radius: 4px; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin-bottom: 8px; }
+
+  /* プレビュー：文字が読める大きさ（ドックの幅いっぱい）。入りきらない分はスクロール */
+  #pvWrap { position: relative; border: 3px solid transparent; border-radius: 10px; transition: border-color .2s, box-shadow .2s; }
+  #pvWrap.live { border-color: var(--ng); box-shadow: 0 0 0 1px var(--ng), 0 0 14px #ff3b4f99; }
+  /* 高さは固定（マロの大きさで変わらない）。短いマロは上下中央、長いマロはスクロール */
+  #preview { background: #15161d; border-radius: 7px; height: var(--pvH, 280px); overflow-y: auto; overflow-x: hidden;
+    display: flex; flex-direction: column; overscroll-behavior: contain; }
+  #preview img { display: block; width: 100%; height: auto; margin: auto 0; flex: none; }
+  #preview .empty { color: var(--sub); text-align: center; padding: 16px; font-size: 12px; margin: auto 0; }
+  /* ON AIR はプレビューの上に帯で出す（マロの文字を隠さない） */
+  #onair { display: none; align-items: center; gap: 7px; background: var(--ng); color: #fff; font-size: 14px; font-weight: 800;
+    letter-spacing: .06em; padding: 3px 10px 4px; border-radius: 6px 6px 0 0; }
+  #onair i { width: 9px; height: 9px; border-radius: 50%; background: #fff; animation: blink 1s infinite; flex: none; }
+  #onair small { margin-left: auto; font-size: 10px; font-weight: 400; letter-spacing: 0; opacity: .9; white-space: nowrap; }
+  #pvWrap.live #onair { display: flex; }
+  #pvWrap.live #preview { border-radius: 0 0 7px 7px; }
+  @keyframes blink { 50% { opacity: .25; } }
+
+  #info { display: flex; align-items: center; color: var(--sub); font-size: 11px; margin: 6px 0; gap: 6px; }
+  #info button { padding: 3px 10px; flex: none; }
+  #info #name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+  #info #pos { flex: none; }
+
+  .row { display: flex; gap: 6px; }
+  .row > * { flex: 1; }
+  .showBtn { font-weight: 700; padding: 8px 6px; }
+  #btnShow { background: #2e5a8f; border-color: #3c72b0; }
+  #btnShow:hover:not(:disabled) { background: #3769a6; }
+  #btnRise { background: #2f6b62; border-color: #3d8a7e; }
+  #btnRise:hover:not(:disabled) { background: #387d72; }
+
+  .scrollRow { align-items: center; margin-top: 6px; }
+  .scrollRow .lbl { flex: 1.4; color: var(--sub); font-size: 11px; }
+  .scrollRow button { padding: 4px 6px; }
+
+  .fx { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .fx button { padding: 10px 4px 8px; font-weight: 700; font-size: 13px; border-width: 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .fx button .em { font-size: 22px; line-height: 1; }
+  .fx button[data-kind=burn]  { border-color: var(--burn);  background: #4a2a22; }
+  .fx button[data-kind=shine] { border-color: var(--shine); background: #4a4122; }
+  .fx button[data-kind=poof]  { border-color: var(--poof);  background: #2d3846; }
+  .fx button[data-kind=burn]:hover:not(:disabled)  { background: #5e3326; }
+  .fx button[data-kind=shine]:hover:not(:disabled) { background: #5e5226; }
+  .fx button[data-kind=poof]:hover:not(:disabled)  { background: #384658; }
+  .check { display: flex; align-items: center; gap: 6px; color: var(--sub); font-size: 12px; margin-top: 8px; cursor: pointer; }
+
+  .listHead { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .listHead b { flex: 1; font-size: 12px; }
+  .listHead button { padding: 4px 8px; font-size: 12px; }
+  #grid { position: relative; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 7px; max-height: 300px; overflow-y: auto; padding: 4px; }
+  .thumb { position: relative; aspect-ratio: 1.6; border-radius: 6px; border: 2px solid transparent; cursor: pointer; overflow: hidden; background: #15161d; }
+  .thumb .bg { position: absolute; inset: 0; background: center / cover no-repeat; }
+  .thumb.sel { border-color: var(--accent); }
+  /* 配信済み：グレーにして「済」マーク */
+  .thumb.done .bg { filter: grayscale(1) brightness(.42); }
+  .thumb .stamp { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-12deg);
+    align-items: center; gap: 2px; padding: 1px 8px 1px 6px; border: 2px solid #fff; border-radius: 6px;
+    background: var(--done); color: #fff; font-weight: 800; font-size: 15px; box-shadow: 0 2px 6px #000a; }
+  .thumb.done .stamp { display: flex; }
+  /* オンエア中：赤い太枠と大きな ON AIR 帯 */
+  .thumb.live { border-color: var(--ng); box-shadow: 0 0 0 2px var(--ng), 0 0 12px #ff3b4fcc; }
+  .thumb .air { display: none; position: absolute; left: 0; right: 0; top: 0; padding: 2px 0; text-align: center;
+    background: var(--ng); color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .05em; }
+  .thumb .air i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #fff; margin-right: 4px; vertical-align: 1px; animation: blink 1s infinite; }
+  .thumb.live .air { display: block; }
+  .thumb.live .stamp { display: none; }
+  .thumb .del { position: absolute; right: 2px; bottom: 2px; width: 20px; height: 20px; padding: 0; line-height: 16px; font-size: 13px; border-radius: 50%; background: #000b; border: none; display: none; }
+  .thumb:hover .del { display: block; }
+  .thumb .no { position: absolute; left: 4px; bottom: 1px; font-size: 10px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+  #grid .empty { grid-column: 1 / -1; color: var(--sub); text-align: center; font-size: 12px; padding: 12px; }
+
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
+  summary { padding: 8px; cursor: pointer; font-weight: 700; font-size: 12px; }
+  .dBody { padding: 0 8px 8px; }
+  .field { display: grid; grid-template-columns: 92px 1fr 44px; align-items: center; gap: 6px; margin: 6px 0; font-size: 12px; }
+  .field .val { color: var(--sub); text-align: right; font-size: 11px; }
+  .field select { grid-column: 2 / 4; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  select { font: inherit; color: var(--text); background: #3a3c4c; border: 1px solid #4a4c60; border-radius: 6px; padding: 3px; }
+
+  .snd { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 6px; }
+  .snd .t { font-weight: 700; font-size: 12px; margin-bottom: 4px; }
+  .snd .src { display: flex; gap: 10px; font-size: 12px; margin-bottom: 4px; }
+  .snd .src label { cursor: pointer; display: flex; align-items: center; gap: 3px; }
+  .snd .file { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--sub); margin-bottom: 4px; }
+  .snd .file .fn { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .snd .file button, .snd .btns button { padding: 3px 8px; font-size: 11px; }
+  .snd .btns { display: flex; gap: 6px; }
+  .danger { color: #ffb3ba; }
+  .note { color: var(--sub); font-size: 11px; margin: 4px 0; }
+  .keys { color: var(--sub); font-size: 11px; line-height: 1.8; }
+  #toast { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); background: #000d; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; z-index: 10; }
+  #toast.show { opacity: 1; }
+  body.drag { outline: 3px dashed var(--accent); outline-offset: -4px; }
+</style>
+</head>
+<body>
+<header>
+  <span id="dot" class="dot" title="配信画面との接続"></span>
+  <h1><img class="nokko" alt="">マロのっこ</h1>
+  <span id="connText">配信画面 未接続</span>
+</header>
+
+<div class="card">
+  <div id="pvWrap">
+    <div id="onair"><i></i>ON AIR<small id="pvHint" hidden>↕ スクロールで配信も動きます</small></div>
+    <div id="preview">
+      <div class="empty" id="pvEmpty">下の「＋画像」からマシュマロ画像を追加してください</div>
+      <img id="pvImg" alt="" hidden>
+    </div>
+  </div>
+  <div id="info">
+    <button id="btnPrev" title="前へ (←)">◀</button>
+    <span id="name">-</span>
+    <span id="pos">0 / 0</span>
+    <button id="btnNext" title="次へ (→)">▶</button>
+  </div>
+  <div class="row">
+    <button id="btnShow" class="showBtn" title="ポンと表示 (Enter)">配信に表示<span class="kbd">Enter</span></button>
+    <button id="btnRise" class="showBtn" title="画面の下から少しずつ表示 (Shift+Enter)">⬆ 下から表示<span class="kbd">Shift+Enter</span></button>
+  </div>
+  <div class="row scrollRow">
+    <span class="lbl" id="scrollLbl">配信のスクロール</span>
+    <button id="btnUp" title="配信のマロを上へ (↑)">▲ 上<span class="kbd">↑</span></button>
+    <button id="btnDown" title="配信のマロを下へ (↓)">▼ 下<span class="kbd">↓</span></button>
+  </div>
+  <div class="fx" id="fx"></div>
+  <div class="row" style="margin-top:6px">
+    <button id="btnHide" title="エフェクトなしで消す (H)">そっと隠す<span class="kbd">H</span></button>
+  </div>
+  <label class="check"><input type="checkbox" id="autoNext"> 消したあと次の未使用マロを自動で選ぶ</label>
+</div>
+
+<div class="card">
+  <div class="listHead">
+    <b id="listTitle">マシュマロ一覧</b>
+    <button id="btnAdd">＋画像</button>
+    <button id="btnFolder">＋フォルダ</button>
+  </div>
+  <div id="grid"></div>
+  <input type="file" id="fileImg" accept="image/*" multiple hidden>
+  <input type="file" id="fileDir" webkitdirectory directory multiple hidden>
+</div>
+
+<details id="dData">
+  <summary>🗂 データの整理</summary>
+  <div class="dBody">
+    <div class="row" style="flex-wrap:wrap">
+      <button id="btnResetDone">済を未使用に戻す</button>
+      <button id="btnDelDone">済を一覧から削除</button>
+    </div>
+    <div class="row" style="margin-top:6px"><button id="btnClear" class="danger">すべての画像を削除</button></div>
+    <p class="note">画像はOBSの中にだけ保存され、どこにも送信されません。元の画像ファイルは消えません。</p>
+  </div>
+</details>
+
+<details id="dDisplay">
+  <summary>🖼 表示の設定</summary>
+  <div class="dBody">
+    <div class="field"><span>ヨコの大きさ</span><input type="range" id="sWidthPct" min="30" max="100" step="1"><span class="val" id="vWidthPct"></span></div>
+    <div class="field"><span>高さの上限</span><input type="range" id="sMaxHeight" min="30" max="100" step="1"><span class="val" id="vMaxHeight"></span></div>
+    <div class="field"><span>縦の位置</span><select id="sPosition"><option value="center">中央</option><option value="top">上</option><option value="bottom">下</option></select></div>
+    <div class="field"><span>プレビューの高さ</span><input type="range" id="sPvHeight" min="140" max="900" step="10"><span class="val" id="vPvHeight"></span></div>
+    <div class="field"><span>エフェクト速さ</span><input type="range" id="sSpeed" min="0.5" max="2" step="0.1"><span class="val" id="vSpeed"></span></div>
+    <label class="check"><input type="checkbox" id="sShadow"> 画像に影をつける</label>
+    <label class="check"><input type="checkbox" id="sScrollbar"> はみ出すとき配信にスクロールバーを出す</label>
+    <div class="row" style="margin-top:8px"><button id="btnGuide">📐 配置の目安を配信画面に5秒表示</button></div>
+    <p class="note">ヨコの大きさ・高さの上限は、配信画面に対する割合です。高さの上限を超える縦長のマロは、プレビューのスクロールか ↑↓キーで配信画面もスクロールできます。</p>
+  </div>
+</details>
+
+<details id="dSound">
+  <summary>🔊 効果音の設定</summary>
+  <div class="dBody">
+    <div class="field"><span>全体の音量</span><input type="range" id="sVolume" min="0" max="1" step="0.05"><span class="val" id="vVolume"></span></div>
+    <div id="sndList"></div>
+    <p class="note">「試聴」はこのドックで鳴らします。「配信で鳴らす」は配信画面から鳴らします（OBSの音声ミキサーに出ます）。<br>音声ファイルは WAV / MP3 / OGG などが使えます。ファイルはOBSの中だけに保存されます。</p>
+  </div>
+</details>
+
+<details>
+  <summary>⌨ キー操作（このドックをクリックしてから）</summary>
+  <div class="dBody keys">
+    <b>1</b> 燃やす ／ <b>2</b> ひかりマロ ／ <b>3</b> ボン<br>
+    <b>Enter</b> 配信に表示 ／ <b>Shift+Enter</b> 下から表示 ／ <b>H</b> そっと隠す<br>
+    <b>← →</b> 前・次のマロを選ぶ ／ <b>↑ ↓</b> 配信のマロをスクロール
+  </div>
+</details>
+
+<div id="toast"></div>
+
+<script src="common.js"></script>
+<script>
+'use strict';
+/* =========================================================
+ * マロのっこ 操作ドック（OBSのカスタムブラウザドック用）
+ * ========================================================= */
+const $ = id => document.getElementById(id);
+let db;
+let images = [];          // {id, name, blob, done, url}
+let sel = -1;             // 選択中の番号
+let shownId = null;       // 配信に出ている画像のid
+let busy = false;         // エフェクト中
+let lastPong = 0;
+let airFrac = 0;          // 配信のスクロール位置（0〜1）
+let scrollable = false;   // 配信のマロがはみ出していてスクロールできるか
+let pvId = null;          // プレビューに出している画像のid
+let pvIgnoreUntil = 0;    // プログラムでスクロールした直後は連動しない
+let lastUserScroll = 0;
+let settings = maroLoadSettings();
+const sounds = {};        // kind -> {blob, name}
+const sfx = new MaroSfx();
+const previewBufs = {};
+
+/* ---------- 通信 ---------- */
+const ch = new BroadcastChannel(MARO.CH);
+const send = m => ch.postMessage(m);
+ch.onmessage = e => {
+  const m = e.data || {};
+  switch (m.type) {
+    case 'hello':                       // 配信画面が開いた/再読み込みされた
+      lastPong = Date.now();
+      pushAll();
+      if (shownId != null) { const im = images.find(x => x.id === shownId); if (im) { send({ type: 'show', id: im.id, blob: im.blob, anim: 'none' }); airFrac = 0; } else shownId = null; }
+      break;
+    case 'pong': lastPong = Date.now(); break;
+    case 'state': {
+      lastPong = Date.now();
+      shownId = m.showingId; busy = m.busy;
+      scrollable = shownId != null && !!m.scrollable;
+      if (shownId == null) airFrac = 0;
+      else if (typeof m.frac === 'number' && Date.now() - lastUserScroll > 500 && Math.abs(m.frac - airFrac) > 0.001) {
+        airFrac = m.frac; syncPreviewToAir();
+      }
+      render(); break;
+    }
+    case 'effectDone': onEffectDone(m.id); break;
+  }
+  updateConn();
+};
+function pushAll() { send({ type: 'settings', settings }); pushSounds(); }
+function pushSounds() {
+  const s = {};
+  for (const k of Object.keys(EFFECTS)) s[k] = (settings['snd_' + k] === 'file' && sounds[k]) ? sounds[k].blob : null;
+  send({ type: 'sounds', sounds: s });
+}
+function updateConn() {
+  const on = Date.now() - lastPong < 4500;
+  $('dot').classList.toggle('on', on);
+  $('dot').classList.toggle('off', !on);
+  const air = on && shownId != null;
+  $('connText').classList.toggle('air', air);
+  $('connText').textContent = on ? (air ? (busy ? 'エフェクト中…' : 'ON AIR 中') : '配信画面 接続OK') : '配信画面 未接続';
+}
+setInterval(() => { send({ type: 'ping' }); updateConn(); }, 1500);
+
+/* ---------- 通知 ---------- */
+let toastT;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800); }
+
+/* ---------- 画像 ---------- */
+async function loadAll() {
+  db = await maroOpenDB();
+  const rows = await maroDB.getAll(db, 'images');
+  rows.sort((a, b) => a.id - b.id);
+  images = rows.map(r => ({ ...r, url: URL.createObjectURL(r.blob) }));
+  const snd = await maroDB.getAll(db, 'sounds');
+  snd.forEach(s => { sounds[s.kind] = { blob: s.blob, name: s.name }; });
+  sel = images.findIndex(x => !x.done);
+  if (sel < 0 && images.length) sel = 0;
+  render(); buildSoundUI(); bindSettings(); pushAll();
+}
+
+async function addFiles(fileList) {
+  const files = [...fileList].filter(f => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name));
+  if (!files.length) { toast('画像ファイルが見つかりませんでした'); return; }
+  files.sort((a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
+  const firstNew = images.length;
+  for (const f of files) {
+    const rec = { name: f.name, blob: f, done: false, added: Date.now() };
+    const id = await maroDB.put(db, 'images', rec);
+    images.push({ ...rec, id, url: URL.createObjectURL(f) });
+  }
+  if (sel < 0 || (images[sel] && images[sel].done)) sel = firstNew;
+  render();
+  toast(`${files.length}枚追加しました`);
+}
+
+async function setDone(id, done) {
+  const im = images.find(x => x.id === id); if (!im) return;
+  im.done = done;
+  const { url, ...rec } = im;
+  await maroDB.put(db, 'images', rec);
+}
+
+async function removeImage(id) {
+  const i = images.findIndex(x => x.id === id); if (i < 0) return;
+  if (shownId === id) send({ type: 'hide' });
+  URL.revokeObjectURL(images[i].url);
+  images.splice(i, 1);
+  await maroDB.del(db, 'images', id);
+  if (sel >= images.length) sel = images.length - 1;
+  render();
+}
+
+/* ---------- 操作 ---------- */
+function current() { return images[sel] || null; }
+/* air=true（◀▶ボタン・←→キー）のとき、ON AIR中なら配信のマロも横にスライドして切り替える */
+function select(i, air = false) {
+  if (!images.length) return;
+  const ni = Math.max(0, Math.min(images.length - 1, i));
+  if (ni === sel) return;
+  sel = ni; render(); scrollSel();
+  if (air && shownId != null && !busy && current().id !== shownId) showCurrent('pop');
+}
+function showCurrent(anim = 'pop') {
+  const im = current();
+  if (!im) { toast('画像を追加してください'); return; }
+  if (busy) return;
+  let dir = 0;
+  if (anim === 'pop' && shownId != null && shownId !== im.id) {   // ON AIR中の切り替え → スライド
+    const from = images.findIndex(x => x.id === shownId);
+    dir = (from < 0 || sel > from) ? 1 : -1;
+    anim = 'slide';
+    setDone(shownId, true);                                         // 前のマロは配信済みにする
+  }
+  if (shownId === im.id && anim === 'pop') return;                  // すでに表示中
+  send({ type: 'show', id: im.id, blob: im.blob, anim, dir });
+  shownId = im.id; airFrac = 0; scrollable = false;
+  setPvScroll(0);
+  render();
+}
+function scrollAir(pages) {
+  if (shownId == null) return;
+  if (!scrollable) { toast('配信のマロは全部見えています（スクロール不要）'); return; }
+  send({ type: 'scrollBy', pages });
+}
+function doEffect(kind) {
+  if (shownId == null) { toast('先に「配信に表示」してください'); return; }
+  if (busy) return;
+  busy = true; render();
+  send({ type: 'effect', kind });
+}
+function hide() { if (shownId == null) return; send({ type: 'hide' }); }
+async function onEffectDone(id) {
+  busy = false; shownId = null; airFrac = 0; scrollable = false;
+  if (id != null) await setDone(id, true);
+  if (settings.autoNext && current() && current().id === id) {
+    const next = images.findIndex((x, i) => i > sel && !x.done);
+    const any = next >= 0 ? next : images.findIndex(x => !x.done);
+    if (any >= 0) sel = any;
+  }
+  render(); scrollSel();
+}
+
+/* ---------- プレビュー（スクロールが配信と連動） ---------- */
+const pv = $('preview');
+function pvMax() { return Math.max(0, pv.scrollHeight - pv.clientHeight); }
+function pvScrollable() { return pvMax() > 2; }
+function setPvScroll(v) { pvIgnoreUntil = performance.now() + 150; pv.scrollTop = v; }
+function updatePreview(im) {
+  const img = $('pvImg');
+  img.hidden = !im; $('pvEmpty').hidden = !!im;
+  if (!im) { pvId = null; return; }
+  if (pvId !== im.id) {
+    pvId = im.id;
+    img.onload = () => { syncPreviewToAir(); render(); };
+    img.src = im.url;
+    setPvScroll(0);
+  }
+}
+function syncPreviewToAir() {
+  const im = current();
+  setPvScroll(im && im.id === shownId ? airFrac * pvMax() : 0);
+}
+let scrollRaf = 0;
+pv.addEventListener('scroll', () => {
+  if (performance.now() < pvIgnoreUntil) return;
+  const im = current();
+  if (!im || im.id !== shownId) return;
+  lastUserScroll = Date.now();
+  const max = pvMax();
+  airFrac = max > 0 ? pv.scrollTop / max : 0;
+  if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; send({ type: 'scrollTo', frac: airFrac }); });
+});
+addEventListener('resize', () => { syncPreviewToAir(); render(); });
+
+/* ---------- 画面の更新 ---------- */
+function render() {
+  const im = current();
+  updatePreview(im);
+  const live = !!im && im.id === shownId;
+  $('pvWrap').classList.toggle('live', live);
+  $('pvHint').hidden = !(live && pvScrollable());
+  $('name').textContent = im ? (im.done ? '【済】' : '') + im.name : '-';
+  $('name').title = im ? im.name : '';
+  $('pos').textContent = `${images.length ? sel + 1 : 0} / ${images.length}`;
+  const left = images.filter(x => !x.done).length;
+  $('listTitle').textContent = `マシュマロ一覧（未使用 ${left} / 全 ${images.length}）`;
+  $('btnPrev').disabled = sel <= 0;
+  $('btnNext').disabled = sel >= images.length - 1;
+  $('btnShow').disabled = !im || busy;
+  $('btnRise').disabled = !im || busy;
+  $('btnHide').disabled = shownId == null || busy;
+  $('btnUp').disabled = $('btnDown').disabled = !scrollable || busy;
+  $('scrollLbl').textContent = shownId == null ? '配信のスクロール' : (scrollable ? '配信のスクロール ↕' : 'スクロール不要');
+  document.querySelectorAll('.fx button').forEach(b => b.disabled = shownId == null || busy);
+  $('autoNext').checked = settings.autoNext;
+
+  const grid = $('grid');
+  grid.textContent = '';
+  if (!images.length) { grid.innerHTML = '<div class="empty">まだ画像がありません</div>'; }
+  images.forEach((x, i) => {
+    const d = document.createElement('div');
+    d.className = 'thumb' + (i === sel ? ' sel' : '') + (x.done ? ' done' : '') + (x.id === shownId ? ' live' : '');
+    d.title = x.name + (x.done ? '（配信済み）' : '') + '\nクリック: 選ぶ ／ ダブルクリック: 配信に表示';
+    d.innerHTML = '<div class="bg"></div><div class="air"><i></i>ON AIR</div><div class="stamp">✓済</div>';
+    d.querySelector('.bg').style.backgroundImage = `url("${x.url}")`;
+    d.onclick = () => select(i);
+    d.ondblclick = () => { select(i); showCurrent(); };
+    const no = document.createElement('span'); no.className = 'no'; no.textContent = i + 1; d.appendChild(no);
+    const del = document.createElement('button'); del.className = 'del'; del.textContent = '×'; del.title = '一覧から削除';
+    del.onclick = (e) => { e.stopPropagation(); removeImage(x.id); };
+    d.appendChild(del);
+    grid.appendChild(d);
+  });
+  updateConn();
+}
+/* 一覧の中だけをスクロールする（ドック全体は動かさない） */
+function scrollSel() {
+  const el = document.querySelector('.thumb.sel'), g = $('grid');
+  if (!el) return;
+  const top = el.offsetTop, bottom = top + el.offsetHeight;
+  if (top < g.scrollTop) g.scrollTop = top - 4;
+  else if (bottom > g.scrollTop + g.clientHeight) g.scrollTop = bottom - g.clientHeight + 4;
+}
+
+/* ---------- エフェクトボタン ---------- */
+for (const [kind, fx] of Object.entries(EFFECTS)) {
+  const b = document.createElement('button');
+  b.dataset.kind = kind;
+  b.title = `${fx.label} (${fx.key})`;
+  b.innerHTML = `<span class="em">${fx.emoji}</span>${fx.label}<span class="kbd">${fx.key}</span>`;
+  b.onclick = () => doEffect(kind);
+  $('fx').appendChild(b);
+}
+$('btnPrev').onclick = () => select(sel - 1, true);
+$('btnNext').onclick = () => select(sel + 1, true);
+$('btnShow').onclick = () => showCurrent('pop');
+$('btnRise').onclick = () => showCurrent('rise');
+$('btnUp').onclick = () => scrollAir(-0.4);
+$('btnDown').onclick = () => scrollAir(0.4);
+$('btnGuide').onclick = () => { send({ type: 'guide' }); toast('配信画面の範囲を5秒表示します'); };
+$('btnHide').onclick = hide;
+$('autoNext').onchange = e => { settings.autoNext = e.target.checked; saveSettings(); };
+$('btnAdd').onclick = () => $('fileImg').click();
+$('btnFolder').onclick = () => $('fileDir').click();
+$('fileImg').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+$('fileDir').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+
+$('btnResetDone').onclick = async () => { for (const x of images) if (x.done) await setDone(x.id, false); render(); toast('未使用に戻しました'); };
+$('btnDelDone').onclick = async () => {
+  const n = images.filter(x => x.done).length;
+  if (!n) { toast('済の画像はありません'); return; }
+  if (!confirmTwice('btnDelDone', `済 ${n}枚を削除（もう一度押す）`)) return;
+  for (const x of images.filter(x => x.done)) await removeImage(x.id);
+  toast(`${n}枚削除しました`);
+};
+$('btnClear').onclick = async () => {
+  if (!images.length) return;
+  if (!confirmTwice('btnClear', '本当に全部削除（もう一度押す）')) return;
+  send({ type: 'hide' });
+  images.forEach(x => URL.revokeObjectURL(x.url));
+  images = []; sel = -1;
+  await maroDB.clear(db, 'images');
+  render(); toast('すべて削除しました');
+};
+// OBSのドックでは確認ダイアログが使いにくいので「2回押し」で確認
+const armed = {};
+function confirmTwice(id, label) {
+  const b = $(id);
+  if (armed[id]) { clearTimeout(armed[id].t); b.textContent = armed[id].orig; delete armed[id]; return true; }
+  armed[id] = { orig: b.textContent, t: setTimeout(() => { b.textContent = armed[id].orig; delete armed[id]; }, 3000) };
+  b.textContent = label;
+  return false;
+}
+
+/* ---------- キー操作 ---------- */
+/* スライダーや選択肢を操作したあとはフォーカスを外す（キー操作がそちらに取られないように） */
+document.addEventListener('change', e => {
+  if (e.target.matches('input[type=range], input[type=radio], input[type=checkbox], select')) e.target.blur();
+});
+document.addEventListener('pointerup', e => {
+  const b = e.target.closest && e.target.closest('button, summary');
+  if (b) setTimeout(() => b.blur(), 0);
+});
+document.addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (tag === 'select' || (tag === 'input' && e.target.type !== 'checkbox')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.repeat && e.key === 'Enter') return;
+  let handled = true;
+  switch (e.key) {
+    case '1': doEffect('burn'); break;
+    case '2': doEffect('shine'); break;
+    case '3': doEffect('poof'); break;
+    case 'Enter': showCurrent(e.shiftKey ? 'rise' : 'pop'); break;
+    case 'h': case 'H': hide(); break;
+    case 'ArrowRight': select(sel + 1, true); break;
+    case 'ArrowLeft': select(sel - 1, true); break;
+    case 'ArrowUp': scrollAir(-0.4); break;
+    case 'ArrowDown': scrollAir(0.4); break;
+    default: handled = false;
+  }
+  if (handled) e.preventDefault();
+});
+
+/* ---------- ドラッグ＆ドロップ（通常のブラウザ用。OBSのドックでは効きません） ---------- */
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drag'); });
+addEventListener('dragleave', () => document.body.classList.remove('drag'));
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drag'); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
+
+/* ---------- 設定 ---------- */
+let saveT;
+function saveSettings() { maroSaveSettings(settings); clearTimeout(saveT); saveT = setTimeout(() => send({ type: 'settings', settings }), 50); }
+function bindRange(id, key, fmt) {
+  const el = $(id), v = $(id.replace(/^s/, 'v'));
+  el.value = settings[key];
+  const upd = () => { if (v) v.textContent = fmt(+el.value); };
+  upd();
+  el.oninput = () => { settings[key] = +el.value; upd(); saveSettings(); };
+}
+function bindSettings() {
+  bindRange('sWidthPct', 'widthPct', v => v + '%');
+  bindRange('sPvHeight', 'pvHeight', v => { document.documentElement.style.setProperty('--pvH', v + 'px'); return v + 'px'; });
+  bindRange('sMaxHeight', 'maxHeightPct', v => v + '%');
+  $('sScrollbar').checked = settings.scrollbar;
+  $('sScrollbar').onchange = e => { settings.scrollbar = e.target.checked; saveSettings(); };
+  bindRange('sSpeed', 'speed', v => '×' + v.toFixed(1));
+  bindRange('sVolume', 'volume', v => Math.round(v * 100) + '%');
+  $('sPosition').value = settings.position;
+  $('sPosition').onchange = e => { settings.position = e.target.value; saveSettings(); };
+  $('sShadow').checked = settings.shadow;
+  $('sShadow').onchange = e => { settings.shadow = e.target.checked; saveSettings(); };
+}
+
+/* ---------- 効果音の設定 ---------- */
+function buildSoundUI() {
+  const box = $('sndList'); box.textContent = '';
+  for (const [kind, fx] of Object.entries(EFFECTS)) {
+    const d = document.createElement('div'); d.className = 'snd';
+    const mode = settings['snd_' + kind];
+    d.innerHTML = `
+      <div class="t">${fx.emoji} ${fx.label}</div>
+      <div class="src">
+        <label><input type="radio" name="src_${kind}" value="synth" ${mode !== 'file' ? 'checked' : ''}> プログラム音（標準）</label>
+        <label><input type="radio" name="src_${kind}" value="file" ${mode === 'file' ? 'checked' : ''}> 音声ファイル</label>
+      </div>
+      <div class="file" ${mode === 'file' ? '' : 'hidden'}>
+        <span class="fn">${sounds[kind] ? '📄 ' + escapeHtml(sounds[kind].name) : 'ファイル未設定（プログラム音で鳴ります）'}</span>
+        <button data-act="pick">選ぶ</button>
+        <button data-act="clear" ${sounds[kind] ? '' : 'disabled'}>外す</button>
+        <input type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a" hidden>
+      </div>
+      <div class="field"><span>音量</span><input type="range" min="0" max="1.5" step="0.05" value="${settings['vol_' + kind]}"><span class="val">${Math.round(settings['vol_' + kind] * 100)}%</span></div>
+      <div class="btns"><button data-act="test">▶ 試聴</button><button data-act="air">📡 配信で鳴らす</button></div>`;
+    d.querySelectorAll(`input[name=src_${kind}]`).forEach(r => r.onchange = () => {
+      settings['snd_' + kind] = r.value; saveSettings(); pushSounds(); buildSoundUI();
+    });
+    const fileIn = d.querySelector('input[type=file]');
+    d.querySelector('[data-act=pick]').onclick = () => fileIn.click();
+    fileIn.onchange = async () => {
+      const f = fileIn.files[0]; if (!f) return;
+      try { await sfx.decode(f); } catch (e) { toast('この音声ファイルは読み込めませんでした'); return; }
+      sounds[kind] = { blob: f, name: f.name }; delete previewBufs[kind];
+      await maroDB.put(db, 'sounds', { kind, blob: f, name: f.name });
+      pushSounds(); buildSoundUI(); toast(`${fx.label}の音を設定しました`);
+    };
+    d.querySelector('[data-act=clear]').onclick = async () => {
+      delete sounds[kind]; delete previewBufs[kind];
+      await maroDB.del(db, 'sounds', kind);
+      pushSounds(); buildSoundUI();
+    };
+    const rng = d.querySelector('input[type=range]'), val = d.querySelector('.field .val');
+    rng.oninput = () => { settings['vol_' + kind] = +rng.value; val.textContent = Math.round(rng.value * 100) + '%'; saveSettings(); };
+    d.querySelector('[data-act=test]').onclick = () => previewSound(kind);
+    d.querySelector('[data-act=air]').onclick = () => send({ type: 'testSound', kind });
+    box.appendChild(d);
+  }
+}
+async function previewSound(kind) {
+  await sfx.resume();
+  let buffer = null;
+  if (settings['snd_' + kind] === 'file' && sounds[kind]) {
+    buffer = previewBufs[kind] || (previewBufs[kind] = await sfx.decode(sounds[kind].blob));
+  }
+  sfx.play(kind, { volume: settings.volume * settings['vol_' + kind], duration: EFFECTS[kind].dur / settings.speed, buffer });
+}
+function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+/* ---------- 開始 ---------- */
+maroApplyIcon();
+loadAll().catch(err => { console.error(err); toast('保存領域を開けませんでした'); });
+send({ type: 'ping' });
+</script>
+</body>
+</html>

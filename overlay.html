@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>マロのっこ 配信画面</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  body.checker { background: #2c2c3a repeating-conic-gradient(#383848 0 25%, #2c2c3a 0 50%) 0 0 / 32px 32px; }
+  #audioHint {
+    position: fixed; left: 10px; bottom: 10px; display: none; cursor: pointer;
+    font: 13px/1.4 system-ui, sans-serif; color: #fff; background: #000b;
+    padding: 6px 12px; border-radius: 8px;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="audioHint">🔇 クリックで効果音をON（OBSでは不要です）</div>
+<script src="common.js"></script>
+<script>
+'use strict';
+/* =========================================================
+ * マロのっこ 配信画面（OBSのブラウザソース用）
+ * ========================================================= */
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const params = new URLSearchParams(location.search);
+if (params.has('bg')) document.body.classList.add('checker');   // 確認用の背景
+
+let W = 0, H = 0;
+let settings = maroLoadSettings();
+const sfx = new MaroSfx();
+const soundBufs = {};          // kind -> AudioBuffer（音声ファイル差し替え時）
+let cur = null;                // 表示中の画像 {img, iw, ih, id, scale, fullH}
+let rect = null;               // 表示する枠 {x, y, w, h}（はみ出す分はスクロール）
+let mode = 'idle';             // idle | appear | rise | show
+let modeT0 = 0;
+let effect = null;
+const particles = [];
+let scrollFrac = 0;            // スクロール位置の目標（0=いちばん上, 1=いちばん下）
+let scrollOff = 0;             // いま描いているスクロール量(px)
+let guideUntil = 0;            // 配置の目安を出す時刻
+let slideOld = null;           // スライドで出ていく前のマロ {c, x, y, w, h}
+let slideDir = 1;              // 1: 次へ（右から入る）, -1: 前へ（左から入る）
+
+/* ---------- 通信 ---------- */
+const ch = new BroadcastChannel(MARO.CH);
+const send = m => ch.postMessage(m);
+const sendState = () => send({ type: 'state', showingId: (cur && mode !== 'idle') ? cur.id : null, busy: !!effect,
+  scrollable: maxOff() > 1, frac: scrollFrac });
+
+ch.onmessage = async (e) => {
+  const m = e.data || {};
+  try {
+    switch (m.type) {
+      case 'ping':      send({ type: 'pong' }); sendState(); break;
+      case 'settings':  settings = { ...settings, ...m.settings }; layout(); sendState(); break;
+      case 'sounds':    await loadSounds(m.sounds || {}); break;
+      case 'show':      await showImage(m); break;
+      case 'hide':      hideNow(); break;
+      case 'effect':    startEffect(m.kind); break;
+      case 'scrollTo':  scrollFrac = clamp(+m.frac || 0); break;
+      case 'scrollBy':  scrollByPages(+m.pages || 0); break;
+      case 'guide':     guideUntil = performance.now() + 5000; break;
+      case 'testSound': playSound(m.kind, EFFECTS[m.kind].dur / settings.speed); break;
+    }
+  } catch (err) { console.error('[マロのっこ]', err); }
+};
+send({ type: 'hello' });
+
+/* ---------- 音 ---------- */
+async function loadSounds(sounds) {
+  for (const kind of Object.keys(EFFECTS)) {
+    const blob = sounds[kind];
+    if (blob) {
+      try { soundBufs[kind] = await sfx.decode(blob); }
+      catch (err) { delete soundBufs[kind]; console.warn('音声ファイルを読めませんでした', kind, err); }
+    } else delete soundBufs[kind];
+  }
+}
+function playSound(kind, dur, delay = 0) {
+  const vol = settings.volume * (settings['vol_' + kind] ?? 1);
+  sfx.resume();
+  sfx.play(kind, { volume: vol, duration: dur, buffer: soundBufs[kind] || null, delay });
+  checkAudio();
+}
+const hint = document.getElementById('audioHint');
+function checkAudio() {
+  // OBS内では自動再生できるので表示しない。通常のブラウザで試すときだけ案内。
+  setTimeout(() => { hint.style.display = (sfx.suspended && !window.obsstudio) ? 'block' : 'none'; }, 200);
+}
+document.addEventListener('pointerdown', () => { sfx.resume().then(checkAudio); });
+
+/* ---------- 表示 ---------- */
+function resize() { W = cv.width = innerWidth; H = cv.height = innerHeight; layout(); }
+addEventListener('resize', resize);
+
+/* 表示エリア：画面全体（まわりに少し余白） */
+function area() {
+  const m = Math.round(Math.min(W, H) * 0.035);
+  return { x: m, y: m, w: W - m * 2, h: H - m * 2 };
+}
+const U = () => H / 720;                 // 720pを基準にした大きさの単位
+
+function layout() {
+  if (!cur) return;
+  const A = area();
+  const w = Math.round(A.w * clamp(settings.widthPct, 10, 100) / 100);
+  const s = w / cur.iw;
+  const fullH = cur.ih * s;
+  const maxH = A.h * clamp(settings.maxHeightPct, 10, 100) / 100;
+  const h = Math.round(Math.min(fullH, maxH));
+  const x = Math.round(A.x + (A.w - w) / 2);
+  let y = Math.round(A.y + (A.h - h) / 2);
+  if (settings.position === 'top') y = Math.round(A.y);
+  if (settings.position === 'bottom') y = Math.round(A.y + A.h - h);
+  cur.scale = s; cur.fullH = fullH;
+  rect = { x, y, w, h };
+  scrollOff = Math.min(scrollOff, maxOff());
+}
+function maxOff() { return (cur && rect) ? Math.max(0, cur.fullH - rect.h) : 0; }
+function scrollByPages(p) {
+  const mo = maxOff(); if (mo <= 1) return;
+  scrollFrac = clamp(scrollFrac + p * rect.h / mo);
+  sendState();
+}
+
+async function loadImage(blob) {
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(blob); } catch (e) {}
+  }
+  return await new Promise((res, rej) => {
+    const im = new Image(); im.onload = () => res(im); im.onerror = rej;
+    im.src = URL.createObjectURL(blob);
+  });
+}
+
+async function showImage(m) {
+  const img = await loadImage(m.blob);
+  // ON AIR中の切り替え：いま見えているマロを絵にしておき、横にスライドさせて入れ替える
+  let anim = m.anim;
+  if (anim === 'slide') {
+    if (cur && rect && mode !== 'idle' && !effect) {
+      slideOld = { c: snapshot(), x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+      slideDir = m.dir < 0 ? -1 : 1;
+    } else anim = 'pop';
+  }
+  cur = { img, iw: img.width, ih: img.height, id: m.id };
+  effect = null;
+  scrollFrac = 0; scrollOff = 0;
+  mode = { rise: 'rise', none: 'show', slide: 'slide' }[anim] || 'appear';
+  modeT0 = performance.now();
+  layout(); sendState();
+}
+function hideNow() { cur = null; effect = null; slideOld = null; mode = 'idle'; scrollFrac = 0; scrollOff = 0; sendState(); }
+
+function shadowOn(a = 0.35) {
+  if (!settings.shadow) return;
+  ctx.shadowColor = `rgba(0,0,0,${a})`; ctx.shadowBlur = 14 * U(); ctx.shadowOffsetY = 4 * U();
+}
+function shadowOff() { ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; }
+
+function drawCard(x, y, w, h, src) {
+  shadowOn();
+  ctx.drawImage(src, x, y, w, h);
+  shadowOff();
+}
+
+/* 見えている部分（スクロール位置）だけを描く */
+function visibleSrc() {
+  const s = cur.scale, sy = Math.max(0, Math.min(cur.ih, scrollOff / s));
+  const sh = Math.max(1, Math.min(cur.ih - sy, rect.h / s));
+  return { sy, sh, dh: sh * s };
+}
+function drawVisible(x, y) {
+  const { sy, sh, dh } = visibleSrc();
+  shadowOn();
+  ctx.drawImage(cur.img, 0, sy, cur.iw, sh, x, y, rect.w, dh);
+  shadowOff();
+  if (settings.scrollbar && maxOff() > 1) drawScrollbar(x, y);
+}
+function drawScrollbar(x, y) {
+  const u = U(), bw = 5 * u, pad = 4 * u;
+  const tx = x + rect.w - bw - pad, ty = y + pad, th = rect.h - pad * 2;
+  const kh = Math.max(24 * u, th * rect.h / cur.fullH);
+  const ky = ty + (th - kh) * (scrollOff / maxOff());
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.28)'; roundRect(tx, ty, bw, th, bw / 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.85)'; roundRect(tx, ky, bw, kh, bw / 2); ctx.fill();
+  ctx.restore();
+}
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+/* エフェクト用に、見えている部分を1枚の絵にする */
+function snapshot() {
+  const w = Math.max(1, Math.round(rect.w)), h = Math.max(1, Math.round(rect.h));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const { sy, sh, dh } = visibleSrc();
+  c.getContext('2d').drawImage(cur.img, 0, sy, cur.iw, sh, 0, 0, w, dh);
+  return c;
+}
+
+/* 配置の目安（ドックのボタンで5秒だけ表示） */
+function drawGuide(now) {
+  const left = guideUntil - now; if (left <= 0) return;
+  const A = area(), u = U();
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, left / 600);
+  ctx.fillStyle = 'rgba(255,143,183,0.12)'; ctx.fillRect(A.x, A.y, A.w, A.h);
+  ctx.setLineDash([10 * u, 6 * u]); ctx.lineWidth = 3 * u; ctx.strokeStyle = '#ff8fb7';
+  ctx.strokeRect(A.x, A.y, A.w, A.h);
+  ctx.setLineDash([]);
+  ctx.font = `bold ${22 * u}px system-ui, sans-serif`; ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = '#000'; ctx.shadowBlur = 6 * u;
+  ctx.fillText('マロのっこ 配信画面', A.x + A.w / 2, A.y + A.h / 2);
+  ctx.font = `${14 * u}px system-ui, sans-serif`;
+  ctx.fillText(`${W}×${H}`, A.x + A.w / 2, A.y + A.h / 2 + 28 * u);
+  ctx.restore();
+}
+
+/* ---------- 補助 ---------- */
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const smooth = (k, a, b) => { const x = clamp((k - a) / (b - a)); return x * x * (3 - 2 * x); };
+const easeOutBack = k => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); };
+const easeIn = k => k * k * k;
+const rand = (a, b) => a + Math.random() * (b - a);
+
+function makeSprite(r, g, b, size = 64, hard = 0) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const x = c.getContext('2d');
+  const gr = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  gr.addColorStop(0, `rgba(${r},${g},${b},1)`);
+  gr.addColorStop(hard, `rgba(${r},${g},${b},${hard ? 0.9 : 1})`);
+  gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  x.fillStyle = gr; x.fillRect(0, 0, size, size);
+  return c;
+}
+const SPR = {
+  flameY: makeSprite(255, 236, 140),
+  flameO: makeSprite(255, 130, 30),
+  flameR: makeSprite(200, 40, 10),
+  ember:  makeSprite(255, 190, 90, 32, 0.25),
+  smoke:  makeSprite(50, 45, 45),
+  puff:   makeSprite(245, 245, 250, 96, 0.35),
+  puff2:  makeSprite(205, 208, 218, 96, 0.3),
+  glow:   makeSprite(255, 250, 225),
+};
+
+/* 値ノイズ（燃え方のムラ） */
+function makeNoise(seed) {
+  const hash = (ix, iy) => {
+    let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(seed, 1442695041);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+  };
+  const vn = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+  return (x, y) => {
+    let s = 0, amp = 0.5, f = 1;
+    for (let i = 0; i < 4; i++) { s += amp * vn(x * f, y * f); f *= 2; amp *= 0.5; }
+    return s / 0.9375;
+  };
+}
+
+/* ---------- パーティクル ---------- */
+function addP(p) {
+  particles.push(Object.assign({ vx: 0, vy: 0, g: 0, drag: 0, life: 0, max: 1, size: 10, grow: 1, rot: 0, vr: 0, alpha: 1, hue: 0, wob: 0, ph: Math.random() * 6.28 }, p));
+}
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life += dt;
+    if (p.life >= p.max) { particles.splice(i, 1); continue; }
+    p.vy += p.g * dt;
+    const k = Math.max(0, 1 - p.drag * dt);
+    p.vx *= k; p.vy *= k;
+    p.x += (p.vx + (p.wob ? Math.sin(p.life * 7 + p.ph) * p.wob : 0)) * dt;
+    p.y += p.vy * dt;
+    p.rot += p.vr * dt;
+  }
+}
+function drawStar(x, y, r, rot) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, rr = (i % 2 === 0) ? r : r * 0.18;
+    ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fill(); ctx.restore();
+}
+function drawParticles() {
+  for (const p of particles) {
+    const f = p.life / p.max;
+    const s = p.size * (1 + (p.grow - 1) * f);
+    switch (p.type) {
+      case 'flame': {
+        ctx.globalCompositeOperation = 'lighter';
+        const spr = f < 0.3 ? SPR.flameY : (f < 0.65 ? SPR.flameO : SPR.flameR);
+        ctx.globalAlpha = (1 - f) * 0.85 * p.alpha;
+        ctx.drawImage(spr, p.x - s, p.y - s, s * 2, s * 2);
+        break;
+      }
+      case 'ember': {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = (1 - f) * (0.6 + 0.4 * Math.sin(p.life * 25 + p.ph));
+        ctx.drawImage(SPR.ember, p.x - s, p.y - s, s * 2, s * 2);
+        break;
+      }
+      case 'smoke': {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = Math.sin(f * Math.PI) * 0.28 * p.alpha;
+        ctx.drawImage(SPR.smoke, p.x - s, p.y - s, s * 2, s * 2);
+        break;
+      }
+      case 'puff': {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = Math.pow(1 - f, 1.6) * 0.95 * p.alpha;
+        ctx.drawImage(p.dark ? SPR.puff2 : SPR.puff, p.x - s, p.y - s, s * 2, s * 2);
+        break;
+      }
+      case 'star': {
+        ctx.globalCompositeOperation = 'lighter';
+        const tw = 0.55 + 0.45 * Math.sin(p.life * 14 + p.ph);
+        ctx.globalAlpha = Math.sin(Math.min(1, f * 1.2) * Math.PI) * tw;
+        ctx.fillStyle = `hsl(${p.hue},100%,${p.light || 82}%)`;
+        drawStar(p.x, p.y, s * (0.6 + 0.4 * tw), p.rot);
+        ctx.globalAlpha *= 0.5;
+        ctx.drawImage(SPR.glow, p.x - s * 0.8, p.y - s * 0.8, s * 1.6, s * 1.6);
+        break;
+      }
+      case 'streak': {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = (1 - f);
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, p.size * 0.25 * (1 - f)); ctx.lineCap = 'round';
+        const len = p.size * 2.2;
+        const a = Math.atan2(p.vy, p.vx);
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - Math.cos(a) * len, p.y - Math.sin(a) * len); ctx.stroke();
+        break;
+      }
+    }
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+
+/* =========================================================
+ * エフェクト
+ * ========================================================= */
+function startEffect(kind) {
+  if (!cur || mode === 'idle' || effect || !EFFECTS[kind]) return;
+  if (mode === 'appear' || mode === 'rise' || mode === 'slide') { mode = 'show'; slideOld = null; }
+  const dur = EFFECTS[kind].dur / settings.speed;
+  const maker = { burn: burnEffect, shine: shineEffect, poof: poofEffect }[kind];
+  effect = maker(dur, snapshot());
+  effect.kind = kind;
+  playSound(kind, dur, kind === 'poof' ? dur * 0.1 : 0);
+  sendState();
+}
+function finishEffect() {
+  const kind = effect.kind, id = cur ? cur.id : null;
+  effect = null; cur = null; mode = 'idle';
+  send({ type: 'effectDone', kind, id });
+  sendState();
+}
+
+/* 🔥 燃やす：下から焦げて燃え広がり、火の粉と煙を残して消える */
+function burnEffect(dur, snap) {
+  const R = { ...rect };
+  const sc = Math.min(1, 480 / R.w);                 // 処理を軽くするため縮小して計算
+  const w = Math.max(2, Math.round(R.w * sc)), h = Math.max(2, Math.round(R.h * sc));
+  const off = document.createElement('canvas'); off.width = w; off.height = h;
+  const o = off.getContext('2d');
+  o.drawImage(snap, 0, 0, w, h);
+  const src = o.getImageData(0, 0, w, h).data;
+  const outImg = o.createImageData(w, h), out = outImg.data;
+  const noise = makeNoise((Math.random() * 1e6) | 0);
+  const thr = new Float32Array(w * h);
+  const hot = Math.random();                           // 火元（下辺のどこか）
+  const freq = 5 / w;
+  let tMax = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const n = noise(x * freq, y * freq);
+      const fromBottom = 1 - y / h;
+      const dx = x / w - hot;
+      const v = 0.5 * n + 0.38 * fromBottom + 0.12 * Math.abs(dx);
+      thr[y * w + x] = v; if (v > tMax) tMax = v;
+    }
+  }
+  const pStart = 0.05, pEnd = tMax + 0.14;
+  const t0 = performance.now();
+  const S = R.w / 560;                                 // 大きさの基準
+  const toScreen = (x, y) => [R.x + x / sc, R.y + y / sc];
+
+  // 着火の「ボッ」
+  for (let i = 0; i < 26; i++) {
+    addP({ type: 'flame', x: R.x + R.w * (hot + rand(-0.2, 0.2)), y: R.y + R.h - rand(0, 10),
+      vx: rand(-30, 30), vy: rand(-220, -90) * S, max: rand(0.4, 0.8), size: rand(14, 32) * S, grow: 0.4 });
+  }
+
+  return {
+    done: false,
+    draw(now) {
+      const k = (now - t0) / 1000 / dur;
+      const p = pStart + (pEnd - pStart) * (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2) ;
+      // 画素ごとに「燃え跡・燃える縁・焦げ・こげ茶」を描き分け
+      for (let i = 0, j = 0; i < thr.length; i++, j += 4) {
+        const d = thr[i] - p;
+        if (d < 0) { out[j + 3] = 0; continue; }
+        let r = src[j], g = src[j + 1], b = src[j + 2], a = src[j + 3];
+        if (d < 0.012) {                       // 燃えている縁（明るいオレンジ）
+          const q = d / 0.012;
+          r = 255; g = 200 - 110 * q; b = 60 - 40 * q;
+        } else if (d < 0.04) {                 // 焦げ（黒）
+          const q = (d - 0.012) / 0.028;
+          r = 40 + r * 0.15 * q + 60 * (1 - q); g = 20 + g * 0.12 * q; b = 12 + b * 0.1 * q;
+        } else if (d < 0.13) {                 // 焦げ茶に変色
+          const q = 1 - (d - 0.04) / 0.09;     // 縁に近いほど強く
+          const m = q * 0.75;
+          r = r * (1 - m) + 110 * m; g = g * (1 - m) + 62 * m; b = b * (1 - m) + 25 * m;
+        }
+        out[j] = r; out[j + 1] = g; out[j + 2] = b; out[j + 3] = a;
+      }
+      o.putImageData(outImg, 0, 0);
+      ctx.save();
+      if (k < 0.3) shadowOn(0.35 * (1 - k / 0.3));
+      ctx.drawImage(off, R.x, R.y, R.w, R.h);
+      ctx.restore();
+
+      // 縁から炎・火の粉・煙を出す
+      if (k < 1) {
+        let made = 0;
+        for (let t = 0; t < 700 && made < 14; t++) {
+          const i = (Math.random() * thr.length) | 0;
+          const d = thr[i] - p;
+          if (d >= 0 && d < 0.02) {
+            const [sx, sy] = toScreen(i % w, (i / w) | 0);
+            made++;
+            addP({ type: 'flame', x: sx, y: sy, vx: rand(-20, 20), vy: rand(-140, -60) * S,
+              max: rand(0.35, 0.75), size: rand(9, 22) * S, grow: 0.35, wob: 30 });
+            if (Math.random() < 0.18) addP({ type: 'ember', x: sx, y: sy, vx: rand(-40, 40), vy: rand(-160, -60) * S,
+              g: -20, max: rand(0.8, 1.6), size: rand(2, 4.5) * S, wob: 50 });
+            if (Math.random() < 0.06) addP({ type: 'smoke', x: sx, y: sy - 10, vx: rand(-10, 10), vy: rand(-60, -30) * S,
+              max: rand(1.2, 2.0), size: rand(20, 36) * S, grow: 2.2, wob: 15 });
+          }
+        }
+      }
+      if (k >= 1) this.done = true;
+    }
+  };
+}
+
+/* ✨ ひかりマロ：輝いて虹色に光り、キラキラと光の筋をまとって天に昇る */
+function shineEffect(dur, snap) {
+  const R = { ...rect };
+  const w = Math.round(R.w), h = Math.round(R.h);
+  const off = document.createElement('canvas'); off.width = w; off.height = h;
+  const o = off.getContext('2d');
+  const t0 = performance.now();
+  const S = R.w / 560;
+  let burst = false;
+  const star = (x, y, vx, vy, max, size) => addP({ type: 'star', x, y, vx, vy, max, size, hue: rand(0, 360),
+    light: Math.random() < 0.4 ? 96 : 80, rot: rand(0, 1), vr: rand(-2, 2), drag: 0.8 });
+
+  return {
+    done: false,
+    draw(now) {
+      const k = Math.min(1, (now - t0) / 1000 / dur);
+      const hue = (now / 6) % 360;
+      const rise = easeIn(smooth(k, 0.58, 1));
+      const cx = R.x + R.w / 2;
+      const cy = R.y + R.h / 2 - rise * (R.h * 0.4 + H * 0.35);
+      const sc = 1 - 0.45 * rise;
+      const alpha = 1 - smooth(k, 0.75, 1);
+
+      // 後光（回転する光の筋）
+      const rayA = smooth(k, 0.08, 0.45) * (1 - smooth(k, 0.7, 1));
+      if (rayA > 0.01) {
+        const L = Math.max(R.w, R.h) * 1.1 * sc;
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(now / 2500);
+        ctx.globalCompositeOperation = 'lighter';
+        const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, L);
+        gr.addColorStop(0, `rgba(255,248,215,${0.55 * rayA})`);
+        gr.addColorStop(0.5, `hsla(${hue},100%,80%,${0.22 * rayA})`);
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = gr;
+        for (let i = 0; i < 14; i++) {
+          const a = i * Math.PI * 2 / 14, wd = 0.09;
+          ctx.beginPath(); ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(a - wd) * L, Math.sin(a - wd) * L);
+          ctx.lineTo(Math.cos(a + wd) * L, Math.sin(a + wd) * L);
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 画像：光の帯が走る → だんだん白く輝く
+      o.globalCompositeOperation = 'source-over';
+      o.clearRect(0, 0, w, h);
+      o.drawImage(snap, 0, 0, w, h);
+      o.globalCompositeOperation = 'source-atop';
+      const sweep = smooth(k, 0.03, 0.4);
+      if (sweep > 0 && sweep < 1) {
+        const bx = -w * 0.6 + sweep * w * 2.2;
+        const g = o.createLinearGradient(bx - w * 0.25, 0, bx + w * 0.25, h * 0.4);
+        g.addColorStop(0, 'rgba(255,255,255,0)');
+        g.addColorStop(0.5, 'rgba(255,255,255,0.85)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        o.fillStyle = g; o.fillRect(0, 0, w, h);
+      }
+      const white = smooth(k, 0.3, 0.68);
+      if (white > 0) {
+        o.fillStyle = `hsla(${hue},100%,92%,${white * 0.95})`;
+        o.fillRect(0, 0, w, h);
+      }
+
+      const glow = smooth(k, 0.05, 0.45);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(cx, cy); ctx.scale(sc, sc);
+      ctx.shadowColor = `hsla(${hue},100%,75%,${0.4 + 0.6 * glow})`;
+      ctx.shadowBlur = 10 + 50 * glow;
+      ctx.drawImage(off, -w / 2, -h / 2, w, h);
+      ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
+      if (glow > 0) {                                     // ふわっと光をにじませる
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha * glow * 0.35;
+        const m = 1.25;
+        ctx.drawImage(SPR.glow, -w * m / 2, -h * m / 2, w * m, h * m);
+      }
+      ctx.restore();
+
+      // キラキラ
+      if (k < 0.9) {
+        const n = k < 0.6 ? 3 : 5;
+        for (let i = 0; i < n; i++) {
+          const px = cx + rand(-0.6, 0.6) * R.w * sc, py = cy + rand(-0.6, 0.6) * R.h * sc;
+          star(px, py, rand(-20, 20), rand(-60, -10) - rise * 200, rand(0.6, 1.2), rand(6, 16) * S);
+        }
+      }
+      // 昇天の瞬間にキラキラが弾ける
+      if (!burst && k >= 0.58) {
+        burst = true;
+        for (let i = 0; i < 70; i++) {
+          const a = rand(0, Math.PI * 2), sp = rand(120, 420) * S;
+          star(cx, cy, Math.cos(a) * sp, Math.sin(a) * sp - 60, rand(0.8, 1.6), rand(8, 20) * S);
+        }
+      }
+      if (k >= 1) this.done = true;
+    }
+  };
+}
+
+/* 💨 ボン：ぷるっとつぶれて、ポンッと煙になって消える */
+function poofEffect(dur, snap) {
+  const R = { ...rect };
+  const t0 = performance.now();
+  const S = R.w / 560;
+  const cx = R.x + R.w / 2, cy = R.y + R.h / 2;
+  let spawned = false;
+  return {
+    done: false,
+    draw(now) {
+      const k = Math.min(1, (now - t0) / 1000 / dur);
+      let sx = 1, sy = 1, a = 1;
+      if (k < 0.1) {                                     // ぷるっ
+        const q = Math.sin(k / 0.1 * Math.PI);
+        sx = 1 + 0.07 * q; sy = 1 - 0.09 * q;
+      } else {                                           // しゅんっと縮む
+        const q = clamp((k - 0.1) / 0.14);
+        const s = 1.06 * (1 - easeIn(q)) + 0.0001;
+        sx = sy = s; a = 1 - q;
+      }
+      if (!spawned && k >= 0.1) {
+        spawned = true;
+        const n = 34;
+        for (let i = 0; i < n; i++) {
+          const ang = rand(0, Math.PI * 2), r = Math.sqrt(Math.random());
+          const px = cx + Math.cos(ang) * r * R.w * 0.42, py = cy + Math.sin(ang) * r * R.h * 0.42;
+          const sp = rand(60, 200) * S;
+          addP({ type: 'puff', x: px, y: py, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 25 * S,
+            drag: 2.6, max: rand(0.7, 1.15) * dur / 1.2 + 0.2, size: rand(28, 60) * S * (0.6 + R.w / 560 * 0.4),
+            grow: rand(1.7, 2.4), dark: Math.random() < 0.35 });
+        }
+        for (let i = 0; i < 10; i++) {                   // 飛び散る線
+          const ang = i / 10 * Math.PI * 2 + rand(-0.2, 0.2), sp = rand(500, 750) * S;
+          addP({ type: 'streak', x: cx + Math.cos(ang) * R.w * 0.3, y: cy + Math.sin(ang) * R.h * 0.3,
+            vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, drag: 6, max: 0.3, size: 18 * S });
+        }
+        for (let i = 0; i < 8; i++) {
+          const ang = rand(0, Math.PI * 2), sp = rand(150, 300) * S;
+          addP({ type: 'star', x: cx, y: cy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, drag: 3,
+            max: rand(0.4, 0.7), size: rand(6, 11) * S, hue: 50, light: 92, rot: rand(0, 1), vr: rand(-4, 4) });
+        }
+      }
+      if (a > 0.001) {
+        ctx.save(); ctx.globalAlpha = a;
+        ctx.translate(cx, R.y + R.h * (k < 0.1 ? 1 : 0.5));      // つぶれる時は下を基準
+        ctx.scale(sx, sy);
+        const oy = k < 0.1 ? -R.h : -R.h / 2;
+        drawCard(-R.w / 2, oy, R.w, R.h, snap);
+        ctx.restore();
+      }
+      if (k >= 1) this.done = true;
+    }
+  };
+}
+
+/* ---------- メインループ ---------- */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  ctx.clearRect(0, 0, W, H);
+  // スクロールはなめらかに追いかける
+  if (cur && rect) {
+    const tgt = scrollFrac * maxOff();
+    scrollOff += (tgt - scrollOff) * Math.min(1, dt * 10);
+    if (Math.abs(tgt - scrollOff) < 0.3) scrollOff = tgt;
+  }
+  ctx.save();
+  if (cur && rect) {
+    if (effect) {
+      effect.draw(now);
+      if (effect.done) finishEffect();
+    } else if (mode === 'appear') {                    // ポンと出る
+      const k = Math.min(1, (now - modeT0) / 380);
+      const e = easeOutBack(k);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, k * 1.6);
+      ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2);
+      const s = 0.82 + 0.18 * e; ctx.scale(s, s);
+      ctx.translate(-rect.x - rect.w / 2, -rect.y - rect.h / 2);
+      drawVisible(rect.x, rect.y);
+      ctx.restore();
+      if (k >= 1) mode = 'show';
+    } else if (mode === 'rise') {                      // 画面の下から少しずつ上がってくる
+      const k = Math.min(1, (now - modeT0) / (1800 / settings.speed));
+      const e = 1 - Math.pow(1 - k, 3);
+      const y0 = H + 8 * U();
+      drawVisible(rect.x, Math.round(y0 + (rect.y - y0) * e));
+      if (k >= 1) mode = 'show';
+    } else if (mode === 'slide') {                     // 横にスライドして切り替え
+      const k = Math.min(1, (now - modeT0) / (600 / settings.speed));
+      const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      const dist = W - rect.x + 40 * U();                 // 画面の外まで動かす距離
+      const distL = rect.x + rect.w + 40 * U();
+      // 次へ：前のマロは左へ出て、新しいマロは右から入る（前へはその逆）
+      const outD = slideDir > 0 ? -(slideOld ? slideOld.x + slideOld.w : 0) - 40 * U() : W - (slideOld ? slideOld.x : 0) + 40 * U();
+      const inD = slideDir > 0 ? dist : -distL;
+      if (slideOld) drawCard(Math.round(slideOld.x + outD * e), slideOld.y, slideOld.w, slideOld.h, slideOld.c);
+      drawVisible(Math.round(rect.x + inD * (1 - e)), rect.y);
+      if (k >= 1) { mode = 'show'; slideOld = null; }
+    } else if (mode === 'show') {
+      drawVisible(rect.x, rect.y);
+    }
+  }
+  updateParticles(dt);
+  drawParticles();
+  ctx.restore();
+  drawGuide(now);
+  requestAnimationFrame(frame);
+}
+maroApplyIcon();
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
