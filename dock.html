@@ -248,9 +248,10 @@ const previewBufs = {};
 
 /* ---------- 通信 ---------- */
 const ch = new BroadcastChannel(MARO.CH);
-const send = m => ch.postMessage(m);
+const send = m => ch.postMessage({ ...m, ver: MARO.VERSION });     // バージョン番号を付けて送る
 ch.onmessage = e => {
   const m = e.data || {};
+  maroCheckVersion(m.ver);                                           // 配信画面のほうが新しければ読み込み直す
   switch (m.type) {
     case 'hello':                       // 配信画面が開いた/再読み込みされた
       lastPong = Date.now();

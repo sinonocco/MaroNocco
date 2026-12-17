@@ -9,7 +9,7 @@ const MARO = {
   NAME: 'マロのっこ',
   // バージョン番号（ドックの名前の後ろに表示）。直したらここを変える
   //   1つ目：大きな作り直しや公開　2つ目：機能・見た目の追加や変更　3つ目：不具合の修正・小さな調整
-  VERSION: '1.3.0',
+  VERSION: '1.3.1',
   // 保存場所・通信の名前は前の版と同じ（登録済みの画像や設定をそのまま使うため）
   CH: 'maro-fx-v1',
   DB: 'maro-fx',
@@ -37,6 +37,25 @@ const DEFAULT_SETTINGS = {
   snd_burn: 'synth', snd_shine: 'synth', snd_poof: 'synth', // synth | file
   autoNext: true,       // エフェクト後に次の未使用を自動選択
 };
+
+/* ---------------- バージョンの自動そろえ ----------------
+ * ドックと配信画面は、送るメッセージに自分のバージョン番号を付けている。
+ * 相手のほうが新しかったら、自分は古いファイルを覚えたままなので、
+ * キャッシュを捨てて読み込み直す（OBSのブラウザソースが古い common.js を使い続けるのを防ぐ） */
+function maroCompareVer(a, b) {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; }
+  return 0;
+}
+async function maroCheckVersion(otherVer) {
+  if (!otherVer || maroCompareVer(otherVer, MARO.VERSION) <= 0) return;   // 相手が同じか古い → 何もしない
+  const key = 'maro-fx-reloaded-' + otherVer;
+  try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch (e) { return; }   // 1回だけ
+  console.log('[マロのっこ] 新しい版 ' + otherVer + ' に読み込み直します（今は ' + MARO.VERSION + '）');
+  const page = location.pathname.split('/').pop() || 'index.html';
+  try { await Promise.all(['common.js', page].map(u => fetch(u, { cache: 'reload' }))); } catch (e) {}
+  location.reload();
+}
 
 /* ---------------- IndexedDB ---------------- */
 function maroOpenDB() {

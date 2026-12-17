@@ -52,13 +52,14 @@ let slideDir = 1;              // 1: 次へ（右から入る）, -1: 前へ（�
 
 /* ---------- 通信 ---------- */
 const ch = new BroadcastChannel(MARO.CH);
-const send = m => ch.postMessage(m);
+const send = m => ch.postMessage({ ...m, ver: MARO.VERSION });     // バージョン番号を付けて送る
 const showing = () => !!cur && mode !== 'idle';
 const sendState = () => send({ type: 'state', showingId: showing() ? cur.id : null, busy: !!effect,
   scrollable: showing() && !effect, rv: showing() ? visCenter() : 0, viewH: H, fullH: cur ? cur.fullH : 0 });
 
 ch.onmessage = async (e) => {
   const m = e.data || {};
+  maroCheckVersion(m.ver);                                           // ドックのほうが新しければ読み込み直す
   try {
     switch (m.type) {
       case 'ping':      send({ type: 'pong' }); sendState(); break;
