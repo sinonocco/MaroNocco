@@ -67,13 +67,16 @@
   #btnRise { background: #2f6b62; border-color: #3d8a7e; }
   #btnRise:hover:not(:disabled) { background: #387d72; }
 
-  .scrollRow { align-items: center; margin-top: 6px; }
-  .scrollRow .lbl { flex: 1.4; color: var(--sub); font-size: 11px; }
-  .scrollRow button { padding: 4px 6px; }
+  /* 配信に表示・下から表示・▲・▼ を1行に */
+  .showRow { align-items: stretch; }
+  .showRow .showBtn { flex: 1 1 0; min-width: 0; }
+  .showRow .upDown { flex: 0 0 auto; padding: 4px 11px; font-size: 13px; }
 
-  .fx { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
-  .fx button { padding: 10px 4px 8px; font-weight: 700; font-size: 13px; border-width: 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-  .fx button .em { font-size: 22px; line-height: 1; }
+  /* エフェクト3つと「隠す」を1行に（マーク・文字・キーを横に並べる） */
+  .fx { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 6px; margin-top: 6px; }
+  .fx button { padding: 7px 6px; font-weight: 700; font-size: 13px; border-width: 2px; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
+  .fx button .em { font-size: 18px; line-height: 1; }
+  .fx button .kbd { margin-left: 2px; }
   .fx button[data-kind=burn]  { border-color: var(--burn);  background: #4a2a22; }
   .fx button[data-kind=shine] { border-color: var(--shine); background: #4a4122; }
   .fx button[data-kind=poof]  { border-color: var(--poof);  background: #2d3846; }
@@ -85,7 +88,8 @@
   .listHead { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
   .listHead b { flex: 1; font-size: 12px; }
   .listHead button { padding: 4px 8px; font-size: 12px; }
-  #grid { position: relative; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 7px; max-height: 300px; overflow-y: auto; padding: 4px; }
+  /* 一覧はドックの空いている高さいっぱいまで広げる（高さはJSで計算） */
+  #grid { position: relative; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 7px; max-height: 300px; min-height: 120px; overflow-y: auto; padding: 4px; }
   .thumb { position: relative; aspect-ratio: 1.6; border-radius: 6px; border: 2px solid transparent; cursor: pointer; overflow: hidden; background: #15161d; }
   .thumb .bg { position: absolute; inset: 0; background: center / cover no-repeat; }
   .thumb.sel { border-color: var(--accent); }
@@ -153,20 +157,13 @@
     <span id="pos">0 / 0</span>
     <button id="btnNext" title="次へ (→)">▶</button>
   </div>
-  <div class="row">
+  <div class="row showRow">
     <button id="btnShow" class="showBtn" title="ポンと表示 (Enter)">配信に表示<span class="kbd">Enter</span></button>
-    <button id="btnRise" class="showBtn" title="画面の下から少しずつ表示 (Shift+Enter)">⬆ 下から表示<span class="kbd">Shift+Enter</span></button>
-  </div>
-  <div class="row scrollRow">
-    <span class="lbl" id="scrollLbl">配信のスクロール</span>
-    <button id="btnUp" title="上にスクロール：配信のマロが下がる (↑)">▲ 上<span class="kbd">↑</span></button>
-    <button id="btnDown" title="下にスクロール：続きが見えるようにマロが上がる (↓)">▼ 下<span class="kbd">↓</span></button>
+    <button id="btnRise" class="showBtn" title="画面の下から少しだけ出して待機 (Shift+Enter)">⬆ 下から表示<span class="kbd">Shift+Enter</span></button>
+    <button id="btnUp" class="upDown" title="配信のマロを上へ">▲</button>
+    <button id="btnDown" class="upDown" title="配信のマロを下へ">▼</button>
   </div>
   <div class="fx" id="fx"></div>
-  <div class="row" style="margin-top:6px">
-    <button id="btnHide" title="エフェクトなしで消す (H)">そっと隠す<span class="kbd">H</span></button>
-  </div>
-  <label class="check"><input type="checkbox" id="autoNext"> 消したあと次の未使用マロを自動で選ぶ</label>
 </div>
 
 <div class="card">
@@ -200,8 +197,8 @@
     <div class="field"><span>プレビューの高さ</span><input type="range" id="sPvHeight" min="100" max="900" step="10"><span class="val" id="vPvHeight"></span></div>
     <div class="field"><span>エフェクト速さ</span><input type="range" id="sSpeed" min="0.5" max="2" step="0.1"><span class="val" id="vSpeed"></span></div>
     <label class="check"><input type="checkbox" id="sShadow"> 画像に影をつける</label>
-    <div class="row" style="margin-top:8px"><button id="btnGuide">📐 配置の目安を配信画面に5秒表示</button></div>
-    <p class="note">ヨコの大きさは配信画面の幅に対する割合です。縦の位置は画面に収まるマロに使います（入りきらない長いマロは上をそろえて表示）。<br>ON AIR中は、プレビューのスクロールや ↑↓キーで配信のマロを上下に動かせます。画面の下に隠れた位置から、上に隠れる位置まで動きます。</p>
+    <div class="row" style="margin-top:8px"><button id="btnGuide">📐 表示の目安を配信画面に5秒表示</button></div>
+    <p class="note">ヨコの大きさは配信画面の幅に対する割合です。縦の位置は画面に収まるマロに使います（入りきらない長いマロは上をそろえて表示）。<br>ON AIR中は、▲▼ボタン・↑↓キー・プレビューの上でのホイールで配信のマロを上下に動かせます。画面の下に隠れた位置から、上に隠れる位置まで動きます。</p>
   </div>
 </details>
 
@@ -218,7 +215,7 @@
   <summary>⌨ キー操作（このドックをクリックしてから）</summary>
   <div class="dBody keys">
     <b>1</b> 燃やす ／ <b>2</b> ひかりマロ ／ <b>3</b> ボン<br>
-    <b>Enter</b> 配信に表示 ／ <b>Shift+Enter</b> 下から表示 ／ <b>H</b> そっと隠す<br>
+    <b>Enter</b> 配信に表示 ／ <b>Shift+Enter</b> 下から表示 ／ <b>H</b> 隠す（エフェクトなし）<br>
     <b>← →</b> 前・次のマロを選ぶ ／ <b>↑ ↓</b> 配信のマロを上下に動かす（↓で続きが上がってくる）
   </div>
 </details>
@@ -243,6 +240,7 @@ let scrollable = false;   // 配信のマロを上下に動かせるか（ON AIR
 let airViewH = 720, airFullH = 0;   // 配信画面の高さと、配信のマロの高さ（プレビューの位置合わせ用）
 let pvId = null;          // プレビューに出している画像のid
 let settings = maroLoadSettings();
+settings.autoNext = true;   // 「消したあと次の未使用マロを自動で選ぶ」は表示なしで常にオン
 const sounds = {};        // kind -> {blob, name}
 const sfx = new MaroSfx();
 const previewBufs = {};
@@ -449,9 +447,8 @@ function render() {
   $('btnRise').disabled = !im || busy;
   $('btnHide').disabled = shownId == null || busy;
   $('btnUp').disabled = $('btnDown').disabled = !scrollable || busy;
-  $('scrollLbl').textContent = shownId == null ? '配信のマロを上下に' : '配信のマロを上下に ↕';
   document.querySelectorAll('.fx button').forEach(b => b.disabled = shownId == null || busy);
-  $('autoNext').checked = settings.autoNext;
+  fitGrid();
 
   const grid = $('grid');
   grid.textContent = '';
@@ -472,6 +469,24 @@ function render() {
   });
   updateConn();
 }
+/* 一覧の高さ：ドックの下の端まで使う（下の「データの整理」などの見出しは見えるように残す） */
+function fitGrid() {
+  const g = $('grid');
+  const card = g.closest('.card');
+  let below = 0;
+  for (let el = card.nextElementSibling; el; el = el.nextElementSibling) {
+    if (el.id === 'toast' || el.tagName === 'SCRIPT') continue;
+    const st = getComputedStyle(el);
+    below += el.offsetHeight + parseFloat(st.marginTop) + parseFloat(st.marginBottom);
+  }
+  const cardPad = card.offsetHeight - g.offsetHeight - g.offsetTop + card.offsetTop;   // 一覧より下にあるカードの余白
+  const top = g.getBoundingClientRect().top + window.scrollY;
+  const h = Math.floor(innerHeight - top - below - Math.max(8, cardPad) - 8);
+  g.style.maxHeight = Math.max(120, h) + 'px';
+}
+addEventListener('resize', fitGrid);
+document.querySelectorAll('details').forEach(d => d.addEventListener('toggle', fitGrid));
+
 /* 一覧の中だけをスクロールする（ドック全体は動かさない） */
 function scrollSel() {
   const el = document.querySelector('.thumb.sel'), g = $('grid');
@@ -490,6 +505,12 @@ for (const [kind, fx] of Object.entries(EFFECTS)) {
   b.onclick = () => doEffect(kind);
   $('fx').appendChild(b);
 }
+{ // そっと隠す（エフェクトなし）はボンの右横に
+  const b = document.createElement('button');
+  b.id = 'btnHide'; b.title = 'エフェクトなしで消す (H)';
+  b.innerHTML = '隠す<span class="kbd">H</span>';
+  $('fx').appendChild(b);
+}
 $('btnPrev').onclick = () => select(sel - 1, true);
 $('btnNext').onclick = () => select(sel + 1, true);
 $('btnShow').onclick = () => showCurrent('pop');
@@ -498,7 +519,6 @@ $('btnUp').onclick = () => scrollAir(0.25);
 $('btnDown').onclick = () => scrollAir(-0.25);
 $('btnGuide').onclick = () => { send({ type: 'guide' }); toast('配信画面の範囲を5秒表示します'); };
 $('btnHide').onclick = hide;
-$('autoNext').onchange = e => { settings.autoNext = e.target.checked; saveSettings(); };
 $('btnAdd').onclick = () => $('fileImg').click();
 $('btnFolder').onclick = () => $('fileDir').click();
 $('fileImg').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
