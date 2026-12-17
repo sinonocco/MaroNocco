@@ -160,8 +160,8 @@
   <div class="row showRow">
     <button id="btnShow" class="showBtn" title="ポンと表示 (Enter)">配信に表示<span class="kbd">Enter</span></button>
     <button id="btnRise" class="showBtn" title="画面の下から少しだけ出して待機 (Shift+Enter)">⬆ 下から表示<span class="kbd">Shift+Enter</span></button>
-    <button id="btnUp" class="upDown" title="配信のマロを上へ">▲</button>
-    <button id="btnDown" class="upDown" title="配信のマロを下へ">▼</button>
+    <button id="btnUp" class="upDown" title="配信のマロを上へ (↑)">▲</button>
+    <button id="btnDown" class="upDown" title="配信のマロを下へ (↓)">▼</button>
   </div>
   <div class="fx" id="fx"></div>
 </div>
@@ -217,7 +217,7 @@
   <div class="dBody keys">
     <b>1</b> 燃やす ／ <b>2</b> ひかりマロ ／ <b>3</b> ボン<br>
     <b>Enter</b> 配信に表示 ／ <b>Shift+Enter</b> 下から表示 ／ <b>H</b> 隠す（エフェクトなし）<br>
-    <b>← →</b> 前・次のマロを選ぶ ／ <b>↑ ↓</b> 配信のマロを上下に動かす（↓で続きが上がってくる）
+    <b>← →</b> 前・次のマロを選ぶ ／ <b>↑ ↓</b> 配信のマロを上下に動かす（↑でマロが上へ＝続きが見える、▲▼ボタンと同じ向き）
   </div>
 </details>
 
@@ -577,8 +577,8 @@ document.addEventListener('keydown', e => {
     case 'h': case 'H': hide(); break;
     case 'ArrowRight': select(sel + 1, true); break;
     case 'ArrowLeft': select(sel - 1, true); break;
-    case 'ArrowUp': scrollAir(-0.25); break;
-    case 'ArrowDown': scrollAir(0.25); break;
+    case 'ArrowUp': scrollAir(0.25); break;      // ↑：マロが上へ（▲ボタンと同じ）
+    case 'ArrowDown': scrollAir(-0.25); break;   // ↓：マロが下へ（▼ボタンと同じ）
     default: handled = false;
   }
   if (handled) e.preventDefault();

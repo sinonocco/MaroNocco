@@ -183,7 +183,7 @@ async function showImage(m) {
   effect = null;
   layout();
   nokkoIn = null;
-  if (anim === 'slide') {
+  if (anim === 'slide' && slideDir > 0) {             // ▶（右から入る）ときだけ。◀（左から入る）ときはマロと一緒に動く
     const D = 600 / settings.speed;                    // マロのスライドの長さ
     nokkoIn = { t0: performance.now() + D * 0.45, dur: D * 1.1, dir: slideDir };
   }
