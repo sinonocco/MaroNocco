@@ -554,8 +554,8 @@ document.addEventListener('keydown', e => {
     case 'h': case 'H': hide(); break;
     case 'ArrowRight': select(sel + 1, true); break;
     case 'ArrowLeft': select(sel - 1, true); break;
-    case 'ArrowUp': scrollAir(0.25); break;
-    case 'ArrowDown': scrollAir(-0.25); break;
+    case 'ArrowUp': scrollAir(-0.25); break;
+    case 'ArrowDown': scrollAir(0.25); break;
     default: handled = false;
   }
   if (handled) e.preventDefault();
