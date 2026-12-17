@@ -22,7 +22,7 @@ const EFFECTS = {
 };
 
 const DEFAULT_SETTINGS = {
-  widthPct: 46,         // ヨコの大きさ（画面の幅に対する%）
+  widthPct: 100,         // ヨコの大きさ（画面の幅に対する%）
   position: 'center',   // center | top | bottom（画面に収まるマロの縦の位置）
   pvHeight: 190,        // ドックのプレビューの高さ(px)
   v: 3,                 // 設定の版
