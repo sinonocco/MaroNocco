@@ -23,10 +23,9 @@ const EFFECTS = {
 
 const DEFAULT_SETTINGS = {
   widthPct: 46,         // ヨコの大きさ（画面の幅に対する%）
-  maxHeightPct: 92,     // 高さの上限（画面の高さに対する%）。超えた分はスクロール
-  position: 'center',   // center | top | bottom（縦の位置）
-  scrollbar: true,      // はみ出しているとき配信画面にスクロールバーを出す
-  pvHeight: 280,        // ドックのプレビューの高さ(px)
+  position: 'center',   // center | top | bottom（画面に収まるマロの縦の位置）
+  pvHeight: 190,        // ドックのプレビューの高さ(px)
+  v: 3,                 // 設定の版
   speed: 1.0,           // エフェクトの速さ（大きいほど速い）
   shadow: true,         // 画像の影
   volume: 0.8,          // 全体音量
@@ -71,7 +70,15 @@ const maroDB = {
 function maroLoadSettings() {
   try {
     const raw = localStorage.getItem(MARO.SETTINGS_KEY);
-    const s = { ...DEFAULT_SETTINGS, ...(raw ? JSON.parse(raw) : {}) };
+    const saved = raw ? JSON.parse(raw) : null;
+    const s = { ...DEFAULT_SETTINGS, ...(saved || {}) };
+    // 版3：プレビューの高さを2/3に。「高さの上限」「スクロールバー」は廃止
+    if (saved && !(saved.v >= 3)) {
+      if (saved.pvHeight) s.pvHeight = Math.max(100, Math.round(saved.pvHeight * 2 / 3 / 10) * 10);
+      delete s.maxHeightPct; delete s.scrollbar;
+      s.v = 3;
+      maroSaveSettings(s);
+    }
     // 前の版の「表示エリア：右半分／左半分」は廃止。見た目の大きさが変わらないよう幅を画面全体の割合に直す
     if ('area' in s) {
       if (s.area !== 'full') s.widthPct = Math.max(10, Math.round(s.widthPct * 0.48));

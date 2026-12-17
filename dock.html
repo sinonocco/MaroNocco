@@ -42,6 +42,8 @@
   #preview { background: #15161d; border-radius: 7px; height: var(--pvH, 280px); overflow-y: auto; overflow-x: hidden;
     display: flex; flex-direction: column; overscroll-behavior: contain; }
   #preview img { display: block; width: 100%; height: auto; margin: auto 0; flex: none; }
+  #preview .pvSp { flex: none; height: 0; }
+  #preview.mirror { overflow-y: hidden; }
   #preview .empty { color: var(--sub); text-align: center; padding: 16px; font-size: 12px; margin: auto 0; }
   /* ON AIR はプレビューの上に帯で出す（マロの文字を隠さない） */
   #onair { display: none; align-items: center; gap: 7px; background: var(--ng); color: #fff; font-size: 14px; font-weight: 800;
@@ -142,7 +144,7 @@
     <div id="onair"><i></i>ON AIR<small id="pvHint" hidden>↕ スクロールで配信も動きます</small></div>
     <div id="preview">
       <div class="empty" id="pvEmpty">下の「＋画像」からマシュマロ画像を追加してください</div>
-      <img id="pvImg" alt="" hidden>
+      <div id="pvTop" class="pvSp"></div><img id="pvImg" alt="" hidden><div id="pvBot" class="pvSp"></div>
     </div>
   </div>
   <div id="info">
@@ -157,8 +159,8 @@
   </div>
   <div class="row scrollRow">
     <span class="lbl" id="scrollLbl">配信のスクロール</span>
-    <button id="btnUp" title="配信のマロを上へ (↑)">▲ 上<span class="kbd">↑</span></button>
-    <button id="btnDown" title="配信のマロを下へ (↓)">▼ 下<span class="kbd">↓</span></button>
+    <button id="btnUp" title="上にスクロール：配信のマロが下がる (↑)">▲ 上<span class="kbd">↑</span></button>
+    <button id="btnDown" title="下にスクロール：続きが見えるようにマロが上がる (↓)">▼ 下<span class="kbd">↓</span></button>
   </div>
   <div class="fx" id="fx"></div>
   <div class="row" style="margin-top:6px">
@@ -194,14 +196,12 @@
   <summary>🖼 表示の設定</summary>
   <div class="dBody">
     <div class="field"><span>ヨコの大きさ</span><input type="range" id="sWidthPct" min="30" max="100" step="1"><span class="val" id="vWidthPct"></span></div>
-    <div class="field"><span>高さの上限</span><input type="range" id="sMaxHeight" min="30" max="100" step="1"><span class="val" id="vMaxHeight"></span></div>
     <div class="field"><span>縦の位置</span><select id="sPosition"><option value="center">中央</option><option value="top">上</option><option value="bottom">下</option></select></div>
-    <div class="field"><span>プレビューの高さ</span><input type="range" id="sPvHeight" min="140" max="900" step="10"><span class="val" id="vPvHeight"></span></div>
+    <div class="field"><span>プレビューの高さ</span><input type="range" id="sPvHeight" min="100" max="900" step="10"><span class="val" id="vPvHeight"></span></div>
     <div class="field"><span>エフェクト速さ</span><input type="range" id="sSpeed" min="0.5" max="2" step="0.1"><span class="val" id="vSpeed"></span></div>
     <label class="check"><input type="checkbox" id="sShadow"> 画像に影をつける</label>
-    <label class="check"><input type="checkbox" id="sScrollbar"> はみ出すとき配信にスクロールバーを出す</label>
     <div class="row" style="margin-top:8px"><button id="btnGuide">📐 配置の目安を配信画面に5秒表示</button></div>
-    <p class="note">ヨコの大きさ・高さの上限は、配信画面に対する割合です。高さの上限を超える縦長のマロは、プレビューのスクロールか ↑↓キーで配信画面もスクロールできます。</p>
+    <p class="note">ヨコの大きさは配信画面の幅に対する割合です。縦の位置は画面に収まるマロに使います（入りきらない長いマロは上をそろえて表示）。<br>ON AIR中は、プレビューのスクロールや ↑↓キーで配信のマロを上下に動かせます。画面の下に隠れた位置から、上に隠れる位置まで動きます。</p>
   </div>
 </details>
 
@@ -219,7 +219,7 @@
   <div class="dBody keys">
     <b>1</b> 燃やす ／ <b>2</b> ひかりマロ ／ <b>3</b> ボン<br>
     <b>Enter</b> 配信に表示 ／ <b>Shift+Enter</b> 下から表示 ／ <b>H</b> そっと隠す<br>
-    <b>← →</b> 前・次のマロを選ぶ ／ <b>↑ ↓</b> 配信のマロをスクロール
+    <b>← →</b> 前・次のマロを選ぶ ／ <b>↑ ↓</b> 配信のマロを上下に動かす（↓で続きが上がってくる）
   </div>
 </details>
 
@@ -238,11 +238,10 @@ let sel = -1;             // 選択中の番号
 let shownId = null;       // 配信に出ている画像のid
 let busy = false;         // エフェクト中
 let lastPong = 0;
-let airFrac = 0;          // 配信のスクロール位置（0〜1）
-let scrollable = false;   // 配信のマロがはみ出していてスクロールできるか
+let airRv = 0;            // 配信で見えている部分のまん中が、マロのどの高さか（0=いちばん上〜1=いちばん下）
+let scrollable = false;   // 配信のマロを上下に動かせるか（ON AIR中でエフェクト中でない）
+let airViewH = 720, airFullH = 0;   // 配信画面の高さと、配信のマロの高さ（プレビューの位置合わせ用）
 let pvId = null;          // プレビューに出している画像のid
-let pvIgnoreUntil = 0;    // プログラムでスクロールした直後は連動しない
-let lastUserScroll = 0;
 let settings = maroLoadSettings();
 const sounds = {};        // kind -> {blob, name}
 const sfx = new MaroSfx();
@@ -257,20 +256,22 @@ ch.onmessage = e => {
     case 'hello':                       // 配信画面が開いた/再読み込みされた
       lastPong = Date.now();
       pushAll();
-      if (shownId != null) { const im = images.find(x => x.id === shownId); if (im) { send({ type: 'show', id: im.id, blob: im.blob, anim: 'none' }); airFrac = 0; } else shownId = null; }
+      if (shownId != null) { const im = images.find(x => x.id === shownId); if (im) { send({ type: 'show', id: im.id, blob: im.blob, anim: 'none' }); airRv = 0; } else shownId = null; }
       break;
     case 'pong': lastPong = Date.now(); break;
     case 'state': {
       lastPong = Date.now();
       shownId = m.showingId; busy = m.busy;
       scrollable = shownId != null && !!m.scrollable;
-      if (shownId == null) airFrac = 0;
-      else if (typeof m.frac === 'number' && Date.now() - lastUserScroll > 500 && Math.abs(m.frac - airFrac) > 0.001) {
-        airFrac = m.frac; syncPreviewToAir();
-      }
+      if (m.viewH) airViewH = m.viewH;
+      if (typeof m.fullH === 'number') airFullH = m.fullH;
+      if (typeof m.rv === 'number') airRv = m.rv;
       render(); break;
     }
     case 'effectDone': onEffectDone(m.id); break;
+    case 'pos':                                   // 配信のマロが動いた → プレビューも追いかける
+      if (m.id === shownId) { airRv = m.rv; if (pv.classList.contains('mirror')) applyAirPos(); }
+      break;
   }
   updateConn();
 };
@@ -362,14 +363,13 @@ function showCurrent(anim = 'pop') {
   }
   if (shownId === im.id && anim === 'pop') return;                  // すでに表示中
   send({ type: 'show', id: im.id, blob: im.blob, anim, dir });
-  shownId = im.id; airFrac = 0; scrollable = false;
-  setPvScroll(0);
+  shownId = im.id; airRv = 0; scrollable = false; airFullH = 0;
   render();
 }
 function scrollAir(pages) {
   if (shownId == null) return;
-  if (!scrollable) { toast('配信のマロは全部見えています（スクロール不要）'); return; }
-  send({ type: 'scrollBy', pages });
+  if (!scrollable) return;
+  send({ type: 'scrollBy', screens: pages });
 }
 function doEffect(kind) {
   if (shownId == null) { toast('先に「配信に表示」してください'); return; }
@@ -379,7 +379,7 @@ function doEffect(kind) {
 }
 function hide() { if (shownId == null) return; send({ type: 'hide' }); }
 async function onEffectDone(id) {
-  busy = false; shownId = null; airFrac = 0; scrollable = false;
+  busy = false; shownId = null; airRv = 0; scrollable = false;
   if (id != null) await setDone(id, true);
   if (settings.autoNext && current() && current().id === id) {
     const next = images.findIndex((x, i) => i > sel && !x.done);
@@ -389,37 +389,47 @@ async function onEffectDone(id) {
   render(); scrollSel();
 }
 
-/* ---------- プレビュー（スクロールが配信と連動） ---------- */
+/* ---------- プレビュー ----------
+ * ふだん：読みやすい大きさで表示。長いマロはスクロールして読める。
+ * ON AIR中：配信のマロの「画面に見えている部分のまん中」がプレビューのまん中に来るように追いかける。
+ *           プレビューの上でマウスホイールを回すと、配信のマロが上下に動く。 */
 const pv = $('preview');
 function pvMax() { return Math.max(0, pv.scrollHeight - pv.clientHeight); }
-function pvScrollable() { return pvMax() > 2; }
-function setPvScroll(v) { pvIgnoreUntil = performance.now() + 150; pv.scrollTop = v; }
+function pvScrollable() { return true; }
+function liveNow() { const im = current(); return !!im && im.id === shownId; }
 function updatePreview(im) {
   const img = $('pvImg');
   img.hidden = !im; $('pvEmpty').hidden = !!im;
   if (!im) { pvId = null; return; }
   if (pvId !== im.id) {
     pvId = im.id;
-    img.onload = () => { syncPreviewToAir(); render(); };
+    img.onload = () => { updatePvMode(); render(); };
     img.src = im.url;
-    setPvScroll(0);
+    pv.scrollTop = 0;
   }
+  updatePvMode();
 }
-function syncPreviewToAir() {
-  const im = current();
-  setPvScroll(im && im.id === shownId ? airFrac * pvMax() : 0);
+let spacerH = 0;
+function updatePvMode() {
+  const mirror = liveNow() && airFullH > 0 && $('pvImg').offsetHeight > 0;
+  pv.classList.toggle('mirror', mirror);
+  const S = mirror ? Math.round(pv.clientHeight / 2) : 0;   // 画像の上下に半分ずつ余白（最初と最後の行もまん中に来られるように）
+  if (S !== spacerH) {
+    spacerH = S;
+    $('pvTop').style.height = $('pvBot').style.height = S + 'px';
+    if (!mirror) pv.scrollTop = 0;
+  }
+  if (mirror) applyAirPos();
 }
-let scrollRaf = 0;
-pv.addEventListener('scroll', () => {
-  if (performance.now() < pvIgnoreUntil) return;
-  const im = current();
-  if (!im || im.id !== shownId) return;
-  lastUserScroll = Date.now();
-  const max = pvMax();
-  airFrac = max > 0 ? pv.scrollTop / max : 0;
-  if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; send({ type: 'scrollTo', frac: airFrac }); });
-});
-addEventListener('resize', () => { syncPreviewToAir(); render(); });
+function applyAirPos() { pv.scrollTop = airRv * $('pvImg').offsetHeight; }
+pv.addEventListener('wheel', e => {
+  if (!pv.classList.contains('mirror')) return;            // ON AIR中でなければふつうにスクロール
+  e.preventDefault();
+  const d = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? pv.clientHeight : 1);
+  const imgH = $('pvImg').offsetHeight || 1;
+  send({ type: 'scrollBy', px: d * airFullH / imgH });      // プレビューで動かした分だけ配信も動く
+}, { passive: false });
+addEventListener('resize', () => { updatePvMode(); render(); });
 
 /* ---------- 画面の更新 ---------- */
 function render() {
@@ -439,7 +449,7 @@ function render() {
   $('btnRise').disabled = !im || busy;
   $('btnHide').disabled = shownId == null || busy;
   $('btnUp').disabled = $('btnDown').disabled = !scrollable || busy;
-  $('scrollLbl').textContent = shownId == null ? '配信のスクロール' : (scrollable ? '配信のスクロール ↕' : 'スクロール不要');
+  $('scrollLbl').textContent = shownId == null ? '配信のマロを上下に' : '配信のマロを上下に ↕';
   document.querySelectorAll('.fx button').forEach(b => b.disabled = shownId == null || busy);
   $('autoNext').checked = settings.autoNext;
 
@@ -484,8 +494,8 @@ $('btnPrev').onclick = () => select(sel - 1, true);
 $('btnNext').onclick = () => select(sel + 1, true);
 $('btnShow').onclick = () => showCurrent('pop');
 $('btnRise').onclick = () => showCurrent('rise');
-$('btnUp').onclick = () => scrollAir(-0.4);
-$('btnDown').onclick = () => scrollAir(0.4);
+$('btnUp').onclick = () => scrollAir(-0.25);
+$('btnDown').onclick = () => scrollAir(0.25);
 $('btnGuide').onclick = () => { send({ type: 'guide' }); toast('配信画面の範囲を5秒表示します'); };
 $('btnHide').onclick = hide;
 $('autoNext').onchange = e => { settings.autoNext = e.target.checked; saveSettings(); };
@@ -544,8 +554,8 @@ document.addEventListener('keydown', e => {
     case 'h': case 'H': hide(); break;
     case 'ArrowRight': select(sel + 1, true); break;
     case 'ArrowLeft': select(sel - 1, true); break;
-    case 'ArrowUp': scrollAir(-0.4); break;
-    case 'ArrowDown': scrollAir(0.4); break;
+    case 'ArrowUp': scrollAir(-0.25); break;
+    case 'ArrowDown': scrollAir(0.25); break;
     default: handled = false;
   }
   if (handled) e.preventDefault();
@@ -569,9 +579,6 @@ function bindRange(id, key, fmt) {
 function bindSettings() {
   bindRange('sWidthPct', 'widthPct', v => v + '%');
   bindRange('sPvHeight', 'pvHeight', v => { document.documentElement.style.setProperty('--pvH', v + 'px'); return v + 'px'; });
-  bindRange('sMaxHeight', 'maxHeightPct', v => v + '%');
-  $('sScrollbar').checked = settings.scrollbar;
-  $('sScrollbar').onchange = e => { settings.scrollbar = e.target.checked; saveSettings(); };
   bindRange('sSpeed', 'speed', v => '×' + v.toFixed(1));
   bindRange('sVolume', 'volume', v => Math.round(v * 100) + '%');
   $('sPosition').value = settings.position;

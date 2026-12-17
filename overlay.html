@@ -33,14 +33,19 @@ let W = 0, H = 0;
 let settings = maroLoadSettings();
 const sfx = new MaroSfx();
 const soundBufs = {};          // kind -> AudioBuffer（音声ファイル差し替え時）
-let cur = null;                // 表示中の画像 {img, iw, ih, id, scale, fullH}
-let rect = null;               // 表示する枠 {x, y, w, h}（はみ出す分はスクロール）
-let mode = 'idle';             // idle | appear | rise | show
+let cur = null;                // 表示中の画像 {img, iw, ih, id, scale, w, x, fullH, homeY}
+let rect = null;               // エフェクトをかける範囲（画面に見えている部分）{x, y, w, h}
+let mode = 'idle';             // idle | appear | rise | slide | show
 let modeT0 = 0;
 let effect = null;
 const particles = [];
-let scrollFrac = 0;            // スクロール位置の目標（0=いちばん上, 1=いちばん下）
-let scrollOff = 0;             // いま描いているスクロール量(px)
+/* たての位置は「下から上への移動量 t」で持つ。
+ *   t = 0           … マロのいちばん上が画面の下の端（画面の下に隠れている）
+ *   t = H + fullH   … マロのいちばん下が画面の上の端（画面の上に隠れている）
+ * マロの上端の y = H - t */
+let tPos = 0;                  // いま描いている位置
+let tTgt = 0;                  // 目標の位置（スクロールでここに向かって動く）
+let riseFrom = 0, riseTo = 0;  // 下から表示のアニメーション
 let guideUntil = 0;            // 配置の目安を出す時刻
 let slideOld = null;           // スライドで出ていく前のマロ {c, x, y, w, h}
 let slideDir = 1;              // 1: 次へ（右から入る）, -1: 前へ（左から入る）
@@ -48,8 +53,9 @@ let slideDir = 1;              // 1: 次へ（右から入る）, -1: 前へ（�
 /* ---------- 通信 ---------- */
 const ch = new BroadcastChannel(MARO.CH);
 const send = m => ch.postMessage(m);
-const sendState = () => send({ type: 'state', showingId: (cur && mode !== 'idle') ? cur.id : null, busy: !!effect,
-  scrollable: maxOff() > 1, frac: scrollFrac });
+const showing = () => !!cur && mode !== 'idle';
+const sendState = () => send({ type: 'state', showingId: showing() ? cur.id : null, busy: !!effect,
+  scrollable: showing() && !effect, rv: showing() ? visCenter() : 0, viewH: H, fullH: cur ? cur.fullH : 0 });
 
 ch.onmessage = async (e) => {
   const m = e.data || {};
@@ -61,8 +67,7 @@ ch.onmessage = async (e) => {
       case 'show':      await showImage(m); break;
       case 'hide':      hideNow(); break;
       case 'effect':    startEffect(m.kind); break;
-      case 'scrollTo':  scrollFrac = clamp(+m.frac || 0); break;
-      case 'scrollBy':  scrollByPages(+m.pages || 0); break;
+      case 'scrollBy':  scrollByPx((+m.screens || 0) * H + (+m.px || 0)); break;
       case 'guide':     guideUntil = performance.now() + 5000; break;
       case 'testSound': playSound(m.kind, EFFECTS[m.kind].dur / settings.speed); break;
     }
@@ -106,25 +111,37 @@ const U = () => H / 720;                 // 720pを基準にした大きさの�
 
 function layout() {
   if (!cur) return;
+  const oldMax = cur.fullH ? maxT() : 0;
   const A = area();
   const w = Math.round(A.w * clamp(settings.widthPct, 10, 100) / 100);
   const s = w / cur.iw;
   const fullH = cur.ih * s;
-  const maxH = A.h * clamp(settings.maxHeightPct, 10, 100) / 100;
-  const h = Math.round(Math.min(fullH, maxH));
-  const x = Math.round(A.x + (A.w - w) / 2);
-  let y = Math.round(A.y + (A.h - h) / 2);
-  if (settings.position === 'top') y = Math.round(A.y);
-  if (settings.position === 'bottom') y = Math.round(A.y + A.h - h);
-  cur.scale = s; cur.fullH = fullH;
-  rect = { x, y, w, h };
-  scrollOff = Math.min(scrollOff, maxOff());
+  let homeY;                                        // 「配信に表示」したときのマロの上端
+  if (fullH > A.h) homeY = A.y;                     // 画面に入りきらないマロは上をそろえる（続きはスクロール）
+  else if (settings.position === 'top') homeY = A.y;
+  else if (settings.position === 'bottom') homeY = A.y + A.h - fullH;
+  else homeY = A.y + (A.h - fullH) / 2;
+  Object.assign(cur, { scale: s, w, x: Math.round(A.x + (A.w - w) / 2), fullH, homeY: Math.round(homeY) });
+  if (oldMax) { const k = maxT() / oldMax; tPos *= k; tTgt *= k; }   // 大きさを変えても同じ位置関係を保つ
 }
-function maxOff() { return (cur && rect) ? Math.max(0, cur.fullH - rect.h) : 0; }
-function scrollByPages(p) {
-  const mo = maxOff(); if (mo <= 1) return;
-  scrollFrac = clamp(scrollFrac + p * rect.h / mo);
-  sendState();
+function maxT() { return cur ? H + cur.fullH : 1; }
+function homeT() { return H - cur.homeY; }
+function scrollByPx(d) {
+  if (!showing() || effect || !d) return;
+  tTgt = clamp(tTgt + d, 0, maxT());
+}
+/* 画面に見えている部分のまん中が、マロのどの高さか（0=いちばん上〜1=いちばん下）。ドックのプレビューがこれを追いかける */
+function visCenter() {
+  const y = H - tPos, f = cur.fullH;
+  if (y >= H) return 0;
+  if (y + f <= 0) return 1;
+  return (Math.max(0, -y) + Math.min(f, H - y)) / (2 * f);
+}
+let lastRv = -1;
+function sendPos() {
+  if (!showing()) { lastRv = -1; return; }
+  const rv = visCenter();
+  if (Math.abs(rv - lastRv) > 0.0004) { lastRv = rv; send({ type: 'pos', id: cur.id, rv }); }
 }
 
 async function loadImage(blob) {
@@ -142,19 +159,26 @@ async function showImage(m) {
   // ON AIR中の切り替え：いま見えているマロを絵にしておき、横にスライドさせて入れ替える
   let anim = m.anim;
   if (anim === 'slide') {
-    if (cur && rect && mode !== 'idle' && !effect) {
-      slideOld = { c: snapshot(), x: rect.x, y: rect.y, w: rect.w, h: rect.h };
-      slideDir = m.dir < 0 ? -1 : 1;
-    } else anim = 'pop';
+    const v = (showing() && !effect) ? visRect() : null;
+    if (v) { slideOld = { c: snapshot(v), x: v.x, y: v.y, w: v.w, h: v.h }; slideDir = m.dir < 0 ? -1 : 1; }
+    else anim = 'pop';
   }
   cur = { img, iw: img.width, ih: img.height, id: m.id };
   effect = null;
-  scrollFrac = 0; scrollOff = 0;
-  mode = { rise: 'rise', none: 'show', slide: 'slide' }[anim] || 'appear';
+  layout();
+  if (anim === 'rise') {                // 下に少しだけ見せて待機
+    riseFrom = 0;
+    riseTo = Math.min(Math.round(H * 0.16), cur.fullH);
+    tPos = 0; tTgt = riseTo;
+    mode = 'rise';
+  } else {
+    tPos = tTgt = homeT();
+    mode = { none: 'show', slide: 'slide' }[anim] || 'appear';
+  }
   modeT0 = performance.now();
-  layout(); sendState();
+  sendState();
 }
-function hideNow() { cur = null; effect = null; slideOld = null; mode = 'idle'; scrollFrac = 0; scrollOff = 0; sendState(); }
+function hideNow() { cur = null; effect = null; slideOld = null; mode = 'idle'; tPos = tTgt = 0; sendState(); }
 
 function shadowOn(a = 0.35) {
   if (!settings.shadow) return;
@@ -167,41 +191,20 @@ function drawCard(x, y, w, h, src) {
   ctx.drawImage(src, x, y, w, h);
   shadowOff();
 }
+/* マロ全体を描く（画面からはみ出した部分は映らない） */
+function drawFull(x, y) { drawCard(x, y, cur.w, cur.fullH, cur.img); }
 
-/* 見えている部分（スクロール位置）だけを描く */
-function visibleSrc() {
-  const s = cur.scale, sy = Math.max(0, Math.min(cur.ih, scrollOff / s));
-  const sh = Math.max(1, Math.min(cur.ih - sy, rect.h / s));
-  return { sy, sh, dh: sh * s };
+/* 画面に見えている部分 */
+function visRect() {
+  const y = H - tPos;
+  const y0 = Math.max(0, y), y1 = Math.min(H, y + cur.fullH);
+  if (y1 - y0 < 2) return null;
+  return { x: cur.x, y: Math.round(y0), w: cur.w, h: Math.round(y1 - y0), sy: (y0 - y) / cur.scale, sh: (y1 - y0) / cur.scale };
 }
-function drawVisible(x, y) {
-  const { sy, sh, dh } = visibleSrc();
-  shadowOn();
-  ctx.drawImage(cur.img, 0, sy, cur.iw, sh, x, y, rect.w, dh);
-  shadowOff();
-  if (settings.scrollbar && maxOff() > 1) drawScrollbar(x, y);
-}
-function drawScrollbar(x, y) {
-  const u = U(), bw = 5 * u, pad = 4 * u;
-  const tx = x + rect.w - bw - pad, ty = y + pad, th = rect.h - pad * 2;
-  const kh = Math.max(24 * u, th * rect.h / cur.fullH);
-  const ky = ty + (th - kh) * (scrollOff / maxOff());
-  ctx.save();
-  ctx.fillStyle = 'rgba(0,0,0,0.28)'; roundRect(tx, ty, bw, th, bw / 2); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.85)'; roundRect(tx, ky, bw, kh, bw / 2); ctx.fill();
-  ctx.restore();
-}
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-}
-/* エフェクト用に、見えている部分を1枚の絵にする */
-function snapshot() {
-  const w = Math.max(1, Math.round(rect.w)), h = Math.max(1, Math.round(rect.h));
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const { sy, sh, dh } = visibleSrc();
-  c.getContext('2d').drawImage(cur.img, 0, sy, cur.iw, sh, 0, 0, w, dh);
+/* 見えている部分を1枚の絵にする（エフェクト・スライド用） */
+function snapshot(v) {
+  const c = document.createElement('canvas'); c.width = Math.max(1, v.w); c.height = Math.max(1, v.h);
+  c.getContext('2d').drawImage(cur.img, 0, v.sy, cur.iw, v.sh, 0, 0, c.width, c.height);
   return c;
 }
 
@@ -356,11 +359,17 @@ function drawParticles() {
  * エフェクト
  * ========================================================= */
 function startEffect(kind) {
-  if (!cur || mode === 'idle' || effect || !EFFECTS[kind]) return;
-  if (mode === 'appear' || mode === 'rise' || mode === 'slide') { mode = 'show'; slideOld = null; }
+  if (!showing() || effect || !EFFECTS[kind]) return;
+  if (mode !== 'show') { mode = 'show'; slideOld = null; }
+  const v = visRect();
+  if (!v) {                                   // 画面の外に隠れているときは、エフェクトなしで消したことにする
+    const id = cur.id; cur = null; mode = 'idle';
+    send({ type: 'effectDone', kind, id }); sendState(); return;
+  }
+  rect = { x: v.x, y: v.y, w: v.w, h: v.h };
   const dur = EFFECTS[kind].dur / settings.speed;
   const maker = { burn: burnEffect, shine: shineEffect, poof: poofEffect }[kind];
-  effect = maker(dur, snapshot());
+  effect = maker(dur, snapshot(v));
   effect.kind = kind;
   playSound(kind, dur, kind === 'poof' ? dur * 0.1 : 0);
   sendState();
@@ -621,48 +630,49 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   ctx.clearRect(0, 0, W, H);
   // スクロールはなめらかに追いかける
-  if (cur && rect) {
-    const tgt = scrollFrac * maxOff();
-    scrollOff += (tgt - scrollOff) * Math.min(1, dt * 10);
-    if (Math.abs(tgt - scrollOff) < 0.3) scrollOff = tgt;
+  if (cur && mode !== 'rise') {
+    tPos += (tTgt - tPos) * Math.min(1, dt * 7);
+    if (Math.abs(tTgt - tPos) < 0.3) tPos = tTgt;
   }
   ctx.save();
-  if (cur && rect) {
+  if (cur) {
+    const y = Math.round(H - tPos);
     if (effect) {
       effect.draw(now);
       if (effect.done) finishEffect();
     } else if (mode === 'appear') {                    // ポンと出る
       const k = Math.min(1, (now - modeT0) / 380);
       const e = easeOutBack(k);
+      const v = visRect() || { x: cur.x, y, w: cur.w, h: 1 };
       ctx.save();
       ctx.globalAlpha = Math.min(1, k * 1.6);
-      ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2);
+      ctx.translate(v.x + v.w / 2, v.y + v.h / 2);
       const s = 0.82 + 0.18 * e; ctx.scale(s, s);
-      ctx.translate(-rect.x - rect.w / 2, -rect.y - rect.h / 2);
-      drawVisible(rect.x, rect.y);
+      ctx.translate(-v.x - v.w / 2, -v.y - v.h / 2);
+      drawFull(cur.x, y);
       ctx.restore();
       if (k >= 1) mode = 'show';
-    } else if (mode === 'rise') {                      // 画面の下から少しずつ上がってくる
-      const k = Math.min(1, (now - modeT0) / (1800 / settings.speed));
+    } else if (mode === 'rise') {                      // 画面の下からちょっとだけ顔を出す
+      const k = Math.min(1, (now - modeT0) / (900 / settings.speed));
       const e = 1 - Math.pow(1 - k, 3);
-      const y0 = H + 8 * U();
-      drawVisible(rect.x, Math.round(y0 + (rect.y - y0) * e));
-      if (k >= 1) mode = 'show';
+      tPos = riseFrom + (riseTo - riseFrom) * e;
+      drawFull(cur.x, Math.round(H - tPos));
+      if (k >= 1) mode = 'show';                       // そのまま待機（↓やスクロールで上がってくる）
     } else if (mode === 'slide') {                     // 横にスライドして切り替え
       const k = Math.min(1, (now - modeT0) / (600 / settings.speed));
       const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
-      const dist = W - rect.x + 40 * U();                 // 画面の外まで動かす距離
-      const distL = rect.x + rect.w + 40 * U();
+      const pad = 40 * U();
       // 次へ：前のマロは左へ出て、新しいマロは右から入る（前へはその逆）
-      const outD = slideDir > 0 ? -(slideOld ? slideOld.x + slideOld.w : 0) - 40 * U() : W - (slideOld ? slideOld.x : 0) + 40 * U();
-      const inD = slideDir > 0 ? dist : -distL;
+      const outD = slideOld ? (slideDir > 0 ? -(slideOld.x + slideOld.w) - pad : W - slideOld.x + pad) : 0;
+      const inD = slideDir > 0 ? W - cur.x + pad : -(cur.x + cur.w) - pad;
       if (slideOld) drawCard(Math.round(slideOld.x + outD * e), slideOld.y, slideOld.w, slideOld.h, slideOld.c);
-      drawVisible(Math.round(rect.x + inD * (1 - e)), rect.y);
+      drawFull(Math.round(cur.x + inD * (1 - e)), y);
       if (k >= 1) { mode = 'show'; slideOld = null; }
     } else if (mode === 'show') {
-      drawVisible(rect.x, rect.y);
+      drawFull(cur.x, y);
     }
   }
+  if (!effect) sendPos();
   updateParticles(dt);
   drawParticles();
   ctx.restore();
