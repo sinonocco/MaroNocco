@@ -269,6 +269,12 @@ let airRv = 0;            // 配信で見えている部分のまん中が、マ
 let scrollable = false;   // 配信のマロを上下に動かせるか（ON AIR中でエフェクト中でない）
 let airViewH = 720, airFullH = 0;   // 配信画面の高さと、配信のマロの高さ（プレビューの位置合わせ用）
 let pvId = null;          // プレビューに出している画像のid
+let showSeq = 0;          // 「表示して」と送った回数（番号）
+let pendingSeq = 0;       // 配信画面がまだ表示し終わっていない「表示して」の番号（0 = なし）
+let pendingT = 0;
+let queuedEffect = null;  // 表示し終わる前に押されたエフェクト（表示し終わったら出す）
+let busyT = 0;            // エフェクトの返事が来ないときの保険
+let wasOn = false;        // 前回の接続状態
 let settings = maroLoadSettings();
 settings.autoNext = true;   // 「消したあと次の未使用マロを自動で選ぶ」は表示なしで常にオン
 const sounds = {};        // kind -> {blob, name}
@@ -284,13 +290,21 @@ ch.onmessage = e => {
   switch (m.type) {
     case 'hello':                       // 配信画面が開いた/再読み込みされた
       lastPong = Date.now();
+      pendingSeq = 0; queuedEffect = null;
       pushAll();
-      if (shownId != null) { const im = images.find(x => x.id === shownId); if (im) { send({ type: 'show', id: im.id, blob: im.blob, anim: 'none' }); airRv = 0; } else shownId = null; }
+      if (busy) { busy = false; clearTimeout(busyT); }
+      if (shownId != null) { const im = images.find(x => x.id === shownId); if (im) { sendShow(im, 'none', 0); airRv = 0; } else shownId = null; }
       break;
     case 'pong': lastPong = Date.now(); break;
     case 'state': {
       lastPong = Date.now();
+      if (pendingSeq) {                                  // 「表示して」を送ったのに、まだ表示し終わっていない
+        if (!(m.seq >= pendingSeq) && Date.now() - pendingT < 4000) break;   // 古い状態なので使わない（表示がちらつかないように）
+        pendingSeq = 0;
+        if (queuedEffect) { const k = queuedEffect; queuedEffect = null; setTimeout(() => doEffect(k), 0); }
+      }
       shownId = m.showingId; busy = m.busy;
+      if (!busy) clearTimeout(busyT);
       scrollable = shownId != null && !!m.scrollable;
       if (m.viewH) airViewH = m.viewH;
       if (typeof m.fullH === 'number') airFullH = m.fullH;
@@ -310,8 +324,16 @@ function pushSounds() {
   for (const k of Object.keys(EFFECTS)) s[k] = (settings['snd_' + k] === 'file' && sounds[k]) ? sounds[k].blob : null;
   send({ type: 'sounds', sounds: s });
 }
+function connected() { return Date.now() - lastPong < 4500; }
 function updateConn() {
-  const on = Date.now() - lastPong < 4500;
+  const on = connected();
+  if (wasOn && !on) {                                     // 配信画面との接続が切れた → 配信中・エフェクト中の状態を戻す
+    wasOn = false;
+    shownId = null; busy = false; pendingSeq = 0; queuedEffect = null; clearTimeout(busyT);
+    render();
+    toast('配信画面との接続が切れました');
+  }
+  wasOn = on;
   $('dot').classList.toggle('on', on);
   $('dot').classList.toggle('off', !on);
   const air = on && shownId != null;
@@ -422,6 +444,7 @@ async function removeImage(id) {
   URL.revokeObjectURL(images[i].url);
   images.splice(i, 1);
   await maroDB.del(db, 'images', id);
+  if (i < sel) sel--;                                      // 前のマロを消したら、選んでいるマロはそのまま
   if (sel >= images.length) sel = images.length - 1;
   render();
 }
@@ -457,10 +480,20 @@ function select(i, air = false) {
   sel = ni; render(); scrollSel();
   if (air && shownId != null && !busy && current().id !== shownId) showCurrent('pop');
 }
+function needConn() {
+  if (connected()) return true;
+  toast('配信画面とつながっていません（OBSのブラウザソースを確認してください）');
+  return false;
+}
+function sendShow(im, anim, dir) {
+  showSeq++; pendingSeq = showSeq; pendingT = Date.now();
+  send({ type: 'show', id: im.id, blob: im.blob, anim, dir, seq: showSeq });
+}
 function showCurrent(anim = 'pop') {
   const im = current();
   if (!im) { toast('画像を追加してください'); return; }
   if (busy) return;
+  if (!needConn()) return;
   let dir = 0;
   if (anim === 'pop' && shownId != null && shownId !== im.id) {   // ON AIR中の切り替え → スライド
     const from = images.findIndex(x => x.id === shownId);
@@ -469,25 +502,29 @@ function showCurrent(anim = 'pop') {
     setDone(shownId, true);                                         // 前のマロは配信済みにする
   }
   if (shownId === im.id && anim === 'pop') return;                  // すでに表示中
-  send({ type: 'show', id: im.id, blob: im.blob, anim, dir });
+  sendShow(im, anim, dir);
   if (im.isNew) { im.isNew = false; saveImage(im); }               // 配信に出したら NEW は外す
   shownId = im.id; airRv = 0; scrollable = false; airFullH = 0;
   render();
 }
 function scrollAir(pages) {
-  if (shownId == null) return;
+  if (shownId == null || !connected()) return;
   if (!scrollable) return;
   send({ type: 'scrollBy', screens: pages });
 }
 function doEffect(kind) {
   if (shownId == null) { toast('先に「配信に表示」してください'); return; }
   if (busy) return;
+  if (!needConn()) return;
+  if (pendingSeq) { queuedEffect = kind; return; }        // まだ表示し終わっていない → 表示し終わってから出す
   busy = true; render();
   send({ type: 'effect', kind });
+  clearTimeout(busyT);                                     // 返事が来なかったときの保険（エフェクトの長さ＋4秒）
+  busyT = setTimeout(() => { if (busy) { busy = false; render(); } }, (EFFECTS[kind].dur / settings.speed + 4) * 1000);
 }
-function hide() { if (shownId == null) return; send({ type: 'hide' }); }
+function hide() { if (shownId == null || !needConn()) return; send({ type: 'hide' }); }
 async function onEffectDone(id) {
-  busy = false; shownId = null; airRv = 0; scrollable = false;
+  busy = false; shownId = null; airRv = 0; scrollable = false; clearTimeout(busyT);
   if (id != null) await setDone(id, true);
   if (settings.autoNext && current() && current().id === id) {
     const next = images.findIndex((x, i) => i > sel && !x.done && matches(x));   // 絞り込みの中で次の未使用

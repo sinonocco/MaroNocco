@@ -50,13 +50,15 @@ let riseFrom = 0, riseTo = 0;  // 下から表示のアニメーション
 let guideUntil = 0;            // 配置の目安を出す時刻
 let slideOld = null;           // スライドで出ていく前のマロ {c, x, y, w, h}
 let slideDir = 1;              // 1: 次へ（右から入る）, -1: 前へ（左から入る）
+let doneSeq = 0;               // 表示し終わった「表示して」の番号（ドックに返す）
+let loadToken = 0;             // 画像の読み込みの順番（古い読み込みが後から終わっても使わない）
 
 /* ---------- 通信 ---------- */
 const ch = new BroadcastChannel(MARO.CH);
 const send = m => ch.postMessage({ ...m, ver: MARO.VERSION });     // バージョン番号を付けて送る
 const showing = () => !!cur && mode !== 'idle';
 const sendState = () => send({ type: 'state', showingId: showing() ? cur.id : null, busy: !!effect,
-  scrollable: showing() && !effect, rv: showing() ? visCenter() : 0, viewH: H, fullH: cur ? cur.fullH : 0 });
+  scrollable: showing() && !effect, rv: showing() ? visCenter() : 0, viewH: H, fullH: cur ? cur.fullH : 0, seq: doneSeq });
 
 ch.onmessage = async (e) => {
   const m = e.data || {};
@@ -165,13 +167,31 @@ async function loadImage(blob) {
     try { return await createImageBitmap(blob); } catch (e) {}
   }
   return await new Promise((res, rej) => {
-    const im = new Image(); im.onload = () => res(im); im.onerror = rej;
-    im.src = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
+    const im = new Image();
+    im.onload = () => { URL.revokeObjectURL(url); res(im); };
+    im.onerror = e => { URL.revokeObjectURL(url); rej(e); };
+    im.src = url;
   });
 }
+/* 使い終わった画像のデータをすぐ手放す（メモリを早めに空ける） */
+function releaseImg(img) { if (img && typeof img.close === 'function') { try { img.close(); } catch (e) {} } }
 
 async function showImage(m) {
-  const img = await loadImage(m.blob);
+  const my = ++loadToken;
+  let img;
+  try { img = await loadImage(m.blob); }
+  catch (err) {                                     // 画像が読めなかった：ドックが待ちっぱなしにならないよう返事だけする
+    console.error('[マロのっこ] 画像を読み込めませんでした', err);
+    if (my === loadToken) { doneSeq = m.seq || doneSeq; sendState(); }
+    return;
+  }
+  if (my !== loadToken) {                           // 後から「表示して」「隠して」が来ている → こちらは使わない
+    releaseImg(img);
+    doneSeq = Math.max(doneSeq, m.seq || 0); sendState();   // 返事はしておく（ドックが待ちっぱなしにならないように）
+    return;
+  }
+  doneSeq = m.seq || doneSeq;
   // ON AIR中の切り替え：いま見えているマロを絵にしておき、横にスライドさせて入れ替える
   let anim = m.anim;
   if (anim === 'slide') {
@@ -179,7 +199,10 @@ async function showImage(m) {
     if (v) { slideOld = { c: snapshot(v), x: v.x, y: v.y, w: v.w, h: v.h, top: H - tPos, fullH: cur.fullH }; slideDir = m.dir < 0 ? -1 : 1; }
     else anim = 'pop';
   }
+  const old = cur && cur.img;
   cur = { img, iw: img.width, ih: img.height, id: m.id };
+  if (old && old !== img) releaseImg(old);          // スライド用の絵は snapshot で写してあるので手放してよい
+  if (effect) { particles.length = 0; }
   effect = null;
   layout();
   nokkoIn = null;
@@ -199,7 +222,7 @@ async function showImage(m) {
   modeT0 = performance.now();
   sendState();
 }
-function hideNow() { cur = null; effect = null; slideOld = null; mode = 'idle'; tPos = tTgt = 0; sendState(); }
+function hideNow() { loadToken++; releaseImg(cur && cur.img); cur = null; effect = null; slideOld = null; mode = 'idle'; tPos = tTgt = 0; sendState(); }
 
 function shadowOn(a = 0.35) {
   if (!settings.shadow) return;
@@ -446,7 +469,7 @@ function startEffect(kind) {
   if (mode !== 'show') { mode = 'show'; slideOld = null; }
   const v = visRect();
   if (!v) {                                   // 画面の外に隠れているときは、エフェクトなしで消したことにする
-    const id = cur.id; cur = null; mode = 'idle';
+    const id = cur.id; releaseImg(cur.img); cur = null; mode = 'idle';
     send({ type: 'effectDone', kind, id }); sendState(); return;
   }
   rect = { x: v.x, y: v.y, w: v.w, h: v.h };
@@ -461,6 +484,7 @@ function startEffect(kind) {
 }
 function finishEffect() {
   const kind = effect.kind, id = cur ? cur.id : null;
+  releaseImg(cur && cur.img);
   effect = null; cur = null; mode = 'idle';
   send({ type: 'effectDone', kind, id });
   sendState();
