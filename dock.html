@@ -118,8 +118,17 @@
   .thumb .no { position: absolute; right: 5px; top: 2px; z-index: 2; font-size: 10px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
   .thumb.live .no { display: none; }
   /* フォルダで取り込んだマロ：左下にフォルダ名のタグ（色はフォルダ名から計算） */
-  .thumb .ftag { position: absolute; left: 3px; bottom: 3px; z-index: 2; max-width: calc(100% - 28px); overflow: hidden; white-space: nowrap;
-    padding: 0 5px; border-radius: 4px; border: 1px solid; font-size: 10px; font-weight: 800; line-height: 15px; box-shadow: 0 1px 3px #0008; }
+  .thumb .ftag { position: absolute; left: 3px; bottom: 3px; z-index: 2; max-width: calc(100% - 6px); overflow: hidden; white-space: nowrap;
+    padding: 0 5px; border-radius: 4px; border: 1px solid; font-size: 10px; font-weight: 800; line-height: 15px; box-shadow: 0 1px 3px #0008;
+    color: #fff; text-shadow: 0 1px 1px #0006; cursor: pointer; }
+  .thumb .ftag:hover { filter: brightness(1.15); }
+  /* タグで絞り込み：一覧の上にタグを並べる */
+  #tagBar { display: flex; flex-wrap: wrap; gap: 5px; margin: -2px 0 6px; }
+  #tagBar .chip { padding: 1px 8px; border-radius: 10px; border: 1px solid #ffffff40; background: #3a3c4c; color: #fff;
+    font-size: 11px; font-weight: 800; line-height: 17px; cursor: pointer; text-shadow: 0 1px 1px #0006; opacity: .8; }
+  #tagBar .chip:hover { opacity: 1; }
+  #tagBar .chip.on { opacity: 1; outline: 2px solid #fff; outline-offset: 1px; }
+  #tagBar .chip .n { font-weight: 400; opacity: .8; margin-left: 4px; }
   .thumb.done .ftag { opacity: .7; }
   #grid .empty { grid-column: 1 / -1; color: var(--sub); text-align: center; font-size: 12px; padding: 12px; }
 
@@ -184,6 +193,7 @@
     <button id="btnAdd">＋画像</button>
     <button id="btnFolder">＋フォルダ</button>
   </div>
+  <div id="tagBar" hidden></div>
   <div id="grid"></div>
   <input type="file" id="fileImg" accept="image/*" multiple hidden>
   <input type="file" id="fileDir" webkitdirectory directory multiple hidden>
@@ -314,6 +324,7 @@ async function loadAll() {
   const rows = await maroDB.getAll(db, 'images');
   rows.sort((a, b) => a.id - b.id);
   images = rows.map(r => ({ ...r, url: URL.createObjectURL(r.blob) }));
+  images.forEach(x => { if (x.folder) x.tag = folderTagText(x.folder); });   // タグは毎回フォルダ名から作り直す（前の版のタグも新しい規則にそろう）
   const snd = await maroDB.getAll(db, 'sounds');
   snd.forEach(s => { sounds[s.kind] = { blob: s.blob, name: s.name }; });
   sel = images.findIndex(x => !x.done);
@@ -325,19 +336,45 @@ async function loadAll() {
  *   1. 文字列から FNV-1a という計算でハッシュ値（数字）を作る
  *   2. それを 360 で割った余りを HSV の H（色相）にする
  *   3. 背景は S=0.38, V=1.00（明るくやわらかい色）、文字は同じ H で S=0.95, V=0.32（濃い色）にして読みやすくする */
-function folderTagText(name) { return Array.from(name || '').slice(0, 5).join(''); }
+/* 先頭5文字の取り出し方
+ *  - NFC にそろえる（Mac の「か＋゛」のような分かれた濁点も「が」1文字にして、同じ名前なら同じタグ・同じ色にする）
+ *  - 目に見えない制御文字（文字の向きを変える記号・ゼロ幅スペースなど）は取り除く（絵文字をつなぐ ZWJ は残す）
+ *  - 「見た目の1文字」（書記素）で数える：𠮷 や 👨‍👩‍👧、半角の「ｹﾞ」も1文字として扱う */
+const TAG_SEG = (window.Intl && Intl.Segmenter) ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
+function folderTagText(name) {
+  const s = String(name || '').normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f\u200b\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .trim();
+  const out = [];
+  if (TAG_SEG) { for (const g of TAG_SEG.segment(s)) { out.push(g.segment); if (out.length >= 5) break; } }
+  else out.push(...Array.from(s).slice(0, 5));
+  return out.join('');
+}
 function tagHue(text) {
   let h = 0x811c9dc5;                                   // FNV-1a（32bit）
   for (const ch of text) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
   return h % 360;
 }
-function hsv(h, s, v) {                                 // HSV → CSS の rgb()
+function hsvRGB(h, s, v) {                              // HSV → [r, g, b]
   const f = n => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))); };
-  return `rgb(${f(5)}, ${f(3)}, ${f(1)})`;
+  return [f(5), f(3), f(1)];
 }
+const rgbCss = c => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+function luminance([r, g, b]) {                         // 明るさ（WCAG の相対輝度）
+  const f = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+/* タグの色：濃い背景に白い文字。
+ *   H（色相）は文字から計算。S は 0.80 で固定。
+ *   V（明るさ）は 0.68 から始めて、白い文字とのコントラストが 4.5 以上になるまで少しずつ下げる
+ *   （黄色や水色のように明るく見える色ほど、自動で少し暗くなる） */
+const tagColorCache = {};
 function tagColors(text) {
-  const H = tagHue(text);
-  return { bg: hsv(H, 0.38, 1.00), fg: hsv(H, 0.95, 0.32), line: hsv(H, 0.75, 0.62) };
+  if (tagColorCache[text]) return tagColorCache[text];
+  const H = tagHue(text), S = 0.80;
+  let V = 0.68, rgb = hsvRGB(H, S, V);
+  while (1.05 / (luminance(rgb) + 0.05) < 4.5 && V > 0.2) { V -= 0.02; rgb = hsvRGB(H, S, V); }
+  return (tagColorCache[text] = { bg: rgbCss(rgb), fg: '#fff', line: rgbCss(hsvRGB(H, S, V * 0.7)) });
 }
 /* ファイルが入っていたフォルダの名前（すぐ上のフォルダ） */
 function folderOf(f) {
@@ -385,6 +422,27 @@ async function removeImage(id) {
 
 /* ---------- 操作 ---------- */
 function current() { return images[sel] || null; }
+
+/* ---------- タグで絞り込み ---------- */
+const NOTAG = '\u0000タグなし';
+let filterTag = null;                                      // null = すべて表示
+function matches(x) { return !filterTag || (filterTag === NOTAG ? !x.tag : x.tag === filterTag); }
+function setFilter(tag) {
+  filterTag = (tag === filterTag) ? null : tag;            // 同じタグをもう一度押すと解除
+  if (filterTag && current() && !matches(current())) {     // 今のマロが絞り込みの外なら、中の最初の未使用（なければ最初）を選ぶ
+    let i = images.findIndex(x => matches(x) && !x.done);
+    if (i < 0) i = images.findIndex(matches);
+    if (i >= 0) sel = i;
+  }
+  $('grid').scrollTop = 0;
+  render(); scrollSel();
+}
+/* 絞り込みの中で、前／次のマロへ */
+function stepIndex(dir) {
+  for (let i = sel + dir; i >= 0 && i < images.length; i += dir) if (matches(images[i])) return i;
+  return -1;
+}
+function step(dir) { const i = stepIndex(dir); if (i >= 0) select(i, true); }
 /* air=true（◀▶ボタン・←→キー）のとき、ON AIR中なら配信のマロも横にスライドして切り替える */
 function select(i, air = false) {
   if (!images.length) return;
@@ -426,8 +484,8 @@ async function onEffectDone(id) {
   busy = false; shownId = null; airRv = 0; scrollable = false;
   if (id != null) await setDone(id, true);
   if (settings.autoNext && current() && current().id === id) {
-    const next = images.findIndex((x, i) => i > sel && !x.done);
-    const any = next >= 0 ? next : images.findIndex(x => !x.done);
+    const next = images.findIndex((x, i) => i > sel && !x.done && matches(x));   // 絞り込みの中で次の未使用
+    const any = next >= 0 ? next : images.findIndex(x => !x.done && matches(x));
     if (any >= 0) sel = any;
   }
   render(); scrollSel();
@@ -486,9 +544,13 @@ function render() {
   $('name').title = im ? im.name : '';
   $('pos').textContent = `${images.length ? sel + 1 : 0} / ${images.length}`;
   const left = images.filter(x => !x.done).length;
-  $('listTitle').textContent = `マシュマロ一覧（未使用 ${left} / 全 ${images.length}）`;
-  $('btnPrev').disabled = sel <= 0;
-  $('btnNext').disabled = sel >= images.length - 1;
+  const shown = images.filter(matches);
+  $('listTitle').textContent = filterTag
+    ? `マシュマロ一覧（${filterTag === NOTAG ? 'タグなし' : filterTag}：未使用 ${shown.filter(x => !x.done).length} / ${shown.length}）`
+    : `マシュマロ一覧（未使用 ${left} / 全 ${images.length}）`;
+  $('btnPrev').disabled = stepIndex(-1) < 0;
+  $('btnNext').disabled = stepIndex(1) < 0;
+  renderTagBar();
   $('btnShow').disabled = !im || busy;
   $('btnRise').disabled = !im || busy;
   $('btnHide').disabled = shownId == null || busy;
@@ -499,7 +561,9 @@ function render() {
   const grid = $('grid');
   grid.textContent = '';
   if (!images.length) { grid.innerHTML = '<div class="empty">まだ画像がありません</div>'; }
+  if (images.length && !shown.length) grid.innerHTML = '<div class="empty">このタグのマロはありません</div>';
   images.forEach((x, i) => {
+    if (!matches(x)) return;                                // 絞り込みの外は出さない
     const d = document.createElement('div');
     d.className = 'thumb' + (i === sel ? ' sel' : '') + (x.done ? ' done' : '') + (x.id === shownId ? ' live' : '') + (x.isNew ? ' new' : '');
     d.title = x.name + (x.isNew ? '（NEW）' : '') + (x.done ? '（配信済み）' : '') + (i === sel ? '（プレビュー中）' : '') + '\nクリック: 選ぶ ／ ダブルクリック: 配信に表示';
@@ -511,7 +575,9 @@ function render() {
     if (x.tag) {
       const t = document.createElement('span'); t.className = 'ftag'; t.textContent = x.tag;
       const c = tagColors(x.tag); t.style.background = c.bg; t.style.color = c.fg; t.style.borderColor = c.line;
-      t.title = 'フォルダ：' + x.folder;
+      t.title = 'フォルダ：' + x.folder + '\nクリック：このタグだけ表示（もう一度で解除）';
+      t.onclick = e => { e.stopPropagation(); setFilter(x.tag); };
+      t.ondblclick = e => e.stopPropagation();
       d.appendChild(t);
     }
     const del = document.createElement('button'); del.className = 'del'; del.textContent = '×'; del.title = '一覧から削除';
@@ -521,6 +587,34 @@ function render() {
   });
   updateConn();
 }
+/* 一覧の上のタグの列（タグが1つもなければ出さない） */
+function renderTagBar() {
+  const bar = $('tagBar');
+  const tags = [], count = {};
+  let noTag = 0;
+  for (const x of images) {
+    if (!x.tag) { noTag++; continue; }
+    if (!(x.tag in count)) { count[x.tag] = 0; tags.push(x.tag); }
+    count[x.tag]++;
+  }
+  if (filterTag && filterTag !== NOTAG && !(filterTag in count)) filterTag = null;   // タグがなくなったら解除
+  bar.hidden = !tags.length;
+  bar.textContent = '';
+  if (!tags.length) return;
+  const chip = (label, n, tag, c) => {
+    const b = document.createElement('span');
+    b.className = 'chip' + ((tag === filterTag) ? ' on' : '');
+    b.textContent = label;
+    if (n != null) { const s = document.createElement('span'); s.className = 'n'; s.textContent = n; b.appendChild(s); }
+    if (c) { b.style.background = c.bg; b.style.borderColor = c.line; }
+    b.onclick = () => setFilter(tag);
+    bar.appendChild(b);
+  };
+  chip('すべて', images.length, null, null);
+  for (const t of tags) chip(t, count[t], t, tagColors(t));
+  if (noTag) chip('タグなし', noTag, NOTAG, null);
+}
+
 /* 一覧の高さ：ドックの下の端まで使う（下の「データの整理」などの見出しは見えるように残す） */
 function fitGrid() {
   const g = $('grid');
@@ -563,8 +657,8 @@ for (const [kind, fx] of Object.entries(EFFECTS)) {
   b.innerHTML = '隠す<span class="kbd">H</span>';
   $('fx').appendChild(b);
 }
-$('btnPrev').onclick = () => select(sel - 1, true);
-$('btnNext').onclick = () => select(sel + 1, true);
+$('btnPrev').onclick = () => step(-1);
+$('btnNext').onclick = () => step(1);
 $('btnShow').onclick = () => showCurrent('pop');
 $('btnRise').onclick = () => showCurrent('rise');
 $('btnUp').onclick = () => scrollAir(0.25);
@@ -624,8 +718,8 @@ document.addEventListener('keydown', e => {
     case '3': doEffect('poof'); break;
     case 'Enter': showCurrent(e.shiftKey ? 'rise' : 'pop'); break;
     case 'h': case 'H': hide(); break;
-    case 'ArrowRight': select(sel + 1, true); break;
-    case 'ArrowLeft': select(sel - 1, true); break;
+    case 'ArrowRight': step(1); break;
+    case 'ArrowLeft': step(-1); break;
     case 'ArrowUp': scrollAir(0.25); break;      // ↑：マロが上へ（▲ボタンと同じ）
     case 'ArrowDown': scrollAir(-0.25); break;   // ↓：マロが下へ（▼ボタンと同じ）
     default: handled = false;
