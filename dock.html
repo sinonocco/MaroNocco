@@ -25,14 +25,17 @@
   ::-webkit-scrollbar-thumb { background: #5a5d75; border-radius: 6px; border: 2px solid #15161d; }
   ::-webkit-scrollbar-thumb:hover { background: #7a7e9a; }
 
-  header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; min-height: 20px; }
-  header h1 { font-size: 14px; line-height: 1.2; margin: 0; flex: 1; letter-spacing: .03em; display: flex; align-items: baseline; gap: 6px; }
+  header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 4px; min-height: 20px; }
+  header h1 { font-size: 14px; line-height: 1.2; margin: 0; flex: none; letter-spacing: .03em; display: flex; align-items: baseline; gap: 6px; }
+  /* いちばん上の行：ヨコの大きさと位置をすぐ変えられる */
+  #quick { flex: 1 1 170px; display: flex; align-items: center; justify-content: flex-end; gap: 5px; min-width: 0; font-size: 11px; color: var(--sub); }
+  #quick input[type=range] { flex: 1 1 60px; min-width: 50px; max-width: 320px; height: 14px; margin: 0; }
+  #quick #qWidthV { width: 32px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+  #quick select { padding: 0 2px; font-size: 11px; height: 20px; }
   header h1 #ver { font-size: 10px; font-weight: 400; color: var(--sub); letter-spacing: 0; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: #777; flex: none; }
   .dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
   .dot.off { background: #ff5d6c; box-shadow: 0 0 6px #ff5d6c; }
-  #connText { color: var(--sub); font-size: 11px; }
-  #connText.air { color: #fff; background: var(--ng); font-weight: 800; padding: 1px 8px; border-radius: 4px; }
 
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin-bottom: 8px; }
 
@@ -161,7 +164,10 @@
 <header>
   <span id="dot" class="dot" title="配信画面との接続"></span>
   <h1>マロのっこ<span id="ver"></span></h1>
-  <span id="connText">配信画面 未接続</span>
+  <div id="quick">
+    <span>ヨコ</span><input type="range" id="qWidth" min="30" max="100" step="1" title="配信のマロのヨコの大きさ"><span id="qWidthV"></span>
+    <select id="qPos" title="配信のマロの縦の位置"><option value="top">上</option><option value="center">中</option><option value="bottom">下</option></select>
+  </div>
 </header>
 
 <div class="card">
@@ -309,8 +315,8 @@ function updateConn() {
   $('dot').classList.toggle('on', on);
   $('dot').classList.toggle('off', !on);
   const air = on && shownId != null;
-  $('connText').classList.toggle('air', air);
-  $('connText').textContent = on ? (air ? (busy ? 'エフェクト中…' : 'ON AIR 中') : '配信画面 接続OK') : '配信画面 未接続';
+  // 文字の表示はなし（場所を空けるため）。状態はランプの色と、マウスを乗せたときの説明で分かる
+  $('dot').title = on ? (air ? (busy ? 'エフェクト中…' : 'ON AIR 中') : '配信画面 接続OK') : '配信画面 未接続';
 }
 setInterval(() => { send({ type: 'ping' }); updateConn(); }, 1500);
 
@@ -742,13 +748,26 @@ function bindRange(id, key, fmt) {
   upd();
   el.oninput = () => { settings[key] = +el.value; upd(); saveSettings(); };
 }
+function syncQuick() {
+  $('qWidth').value = settings.widthPct;
+  $('qWidthV').textContent = settings.widthPct + '%';
+  $('qPos').value = settings.position;
+}
 function bindSettings() {
-  bindRange('sWidthPct', 'widthPct', v => v + '%');
+  bindRange('sWidthPct', 'widthPct', v => { syncQuick(); return v + '%'; });
   bindRange('sPvHeight', 'pvHeight', v => { document.documentElement.style.setProperty('--pvH', v + 'px'); return v + 'px'; });
   bindRange('sSpeed', 'speed', v => '×' + v.toFixed(1));
   bindRange('sVolume', 'volume', v => Math.round(v * 100) + '%');
   $('sPosition').value = settings.position;
-  $('sPosition').onchange = e => { settings.position = e.target.value; saveSettings(); };
+  $('sPosition').onchange = e => { settings.position = e.target.value; saveSettings(); syncQuick(); };
+  // いちばん上の行のスライダーとプルダウン（「表示の設定」と連動）
+  $('qWidth').oninput = e => {
+    settings.widthPct = +e.target.value; saveSettings();
+    $('sWidthPct').value = settings.widthPct; $('vWidthPct').textContent = settings.widthPct + '%';
+    syncQuick();
+  };
+  $('qPos').onchange = e => { settings.position = e.target.value; $('sPosition').value = settings.position; saveSettings(); };
+  syncQuick();
   $('sShadow').checked = settings.shadow;
   $('sShadow').onchange = e => { settings.shadow = e.target.checked; saveSettings(); };
   $('sNokko').checked = settings.nokko !== false;
