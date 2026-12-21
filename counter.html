@@ -27,11 +27,12 @@
     position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
     text-align: center; font-family: 'KnockRound', 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', 'Meiryo', sans-serif;
     color: #fff; transition: opacity .35s;
-    --pink: #ff6fa5; --deep: #d9467f;
+    --edge: #ff8a1f; --deep: #d55f00;
   }
   #box.off { opacity: 0; }
+  #box.reached { --edge: #ff6fa5; --deep: #d9467f; }        /* 目標達成：文字はピンク */
   .txt {
-    -webkit-text-stroke: .16em var(--pink); paint-order: stroke fill;
+    -webkit-text-stroke: .16em var(--edge); paint-order: stroke fill;
     filter: drop-shadow(0 .05em 0 var(--deep)) drop-shadow(0 .08em .08em #0006);
     line-height: 1;
   }
@@ -41,6 +42,15 @@
   #main.over .unit { display: none; }
   #main.pop { animation: pop .55s cubic-bezier(.2, 1.6, .4, 1); }
   @keyframes pop { 0% { transform: scale(1); } 30% { transform: scale(1.22, .86); } 60% { transform: scale(.94, 1.08); } 100% { transform: scale(1); } }
+  /* 10ごと：いつもより派手に */
+  #main.big { animation: big 1.1s cubic-bezier(.2, 1.4, .4, 1); }
+  @keyframes big { 0% { transform: scale(1) rotate(0); } 18% { transform: scale(1.55, .7) rotate(-4deg); }
+                   38% { transform: scale(.82, 1.3) rotate(3deg); } 58% { transform: scale(1.18, .9) rotate(-1deg); }
+                   78% { transform: scale(.96, 1.04); } 100% { transform: scale(1); } }
+  .ring { position: absolute; border-radius: 50%; border: 1.4vw solid #ffd24a; pointer-events: none;
+          transform: translate(-50%, -50%) scale(.1); animation: ring .9s ease-out forwards; }
+  @keyframes ring { 70% { opacity: .9; } 100% { transform: translate(-50%, -50%) scale(1); opacity: 0; } }
+  #confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
 
   #goal { margin-top: 2.2vw; }
   #goal[hidden] { display: none; }
@@ -48,32 +58,34 @@
   #goalRow .left { font-size: .78em; margin-left: .7em; }    /* 残り〇〇個は一回り小さく */
   #gauge {
     position: relative; width: 78vw; height: 4.4vw; margin: 2.6vw auto 0; border-radius: 99px;
-    background: #ffffffcc; border: .7vw solid #fff; box-shadow: 0 0 0 .55vw var(--pink), 0 .7vw 1vw #0005;
+    background: #ffffffcc; border: .7vw solid #fff; box-shadow: 0 0 0 .55vw #ff8a1f, 0 .7vw 1vw #0005;
     overflow: hidden;
   }
   #fill {
     position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 99px;
-    background: linear-gradient(180deg, #ffb3cf, #ff6fa5 60%, #f2558f);
+    background: linear-gradient(180deg, #ffc98a, #ff8a1f 60%, #f07400);
     transition: width .5s cubic-bezier(.3, 1.3, .5, 1);
   }
   #fill::after {                                              /* つやのライン */
     content: ''; position: absolute; left: 3%; right: 3%; top: 16%; height: 26%; border-radius: 99px; background: #fff8;
   }
-  #gauge.full #fill { background: linear-gradient(180deg, #fff3a8, #ffcf3f 60%, #f4a91c); }
-  #gauge.full { animation: glow 1.6s ease-in-out infinite; }
-  @keyframes glow { 50% { box-shadow: 0 0 0 .55vw #ffcf3f, 0 0 2.4vw #fff6a0; } }
+  /* 目標達成：メーターは赤 */
+  #gauge.full { box-shadow: 0 0 0 .55vw #e8262b, 0 .7vw 1vw #0005; animation: glow 1.6s ease-in-out infinite; }
+  #gauge.full #fill { background: linear-gradient(180deg, #ff8a8a, #ee2a2a 60%, #c81414); }
+  @keyframes glow { 50% { box-shadow: 0 0 0 .55vw #ff3b3b, 0 0 2.4vw #ff8080; } }
 
   /* 増えたときのキラキラ */
   .spark {
     position: absolute; width: 3.2vw; height: 3.2vw; pointer-events: none; background: #fff;
     clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
-    filter: drop-shadow(0 0 .6vw #ffd1e3); animation: spark .8s ease-out forwards;
+    filter: drop-shadow(0 0 .6vw #ffe0b8); animation: spark .8s ease-out forwards;
   }
   @keyframes spark { 0% { transform: translate(0, 0) scale(.2) rotate(0); opacity: 1; }
                      100% { transform: translate(var(--dx), var(--dy)) scale(1) rotate(90deg); opacity: 0; } }
 </style>
 </head>
 <body>
+<canvas id="confetti"></canvas>
 <div id="box" class="off">
   <div id="main" class="txt"></div>
   <div id="goal" hidden>
@@ -88,13 +100,15 @@
 /* =========================================================
  * マロのっこ ノックカウンター（OBSのブラウザソース用）
  *  - 数字はドックから届く。ドックが閉じていても、保存されている数字を表示する
- *  - アイデア提供：Wazumiさん（ふうさん）
+ *  - アイデア提供：Wazumiさん
  * ========================================================= */
 const $ = id => document.getElementById(id);
 if (!window.obsstudio) document.body.classList.add('checker');   // ふつうのブラウザで開いたときは市松模様の背景（OBSでは透明）
 
 let knock = maroLoadKnock();
 let lastCount = null;
+let cheeredGoal = null;   // お祝いした目標（−1→＋1 で同じ目標をもう一度またいでも、お祝いは1回だけ。0にリセットか目標を変えると戻る）
+let settings = maroLoadSettings();          // 音量はドックの「全体の音量」に合わせる
 
 function digits(n) { return String(n).split('').map(c => `<span class="d">${c}</span>`).join(''); }
 function render(bump) {
@@ -112,7 +126,14 @@ function render(bump) {
     $('fill').style.width = Math.min(100, k.count / k.goal * 100) + '%';
     $('gauge').classList.toggle('full', k.count >= k.goal);
   }
-  if (bump && k.show && lastCount != null && k.count > lastCount) popFx();
+  $('box').classList.toggle('reached', g && k.count >= k.goal);
+  if (k.count === 0 || k.goal !== cheeredGoal) cheeredGoal = null;
+  if (bump && k.show && lastCount != null && k.count > lastCount) {
+    const reached = g && lastCount < k.goal && k.count >= k.goal && cheeredGoal !== k.goal;   // 今ちょうど目標に届いた
+    if (reached) { cheeredGoal = k.goal; bigFx(); celebrate(); }
+    else if (k.count % 10 === 0) bigFx();                              // 10ごとは派手に
+    else popFx();
+  }
   lastCount = k.count;
 }
 function popFx() {
@@ -130,6 +151,113 @@ function popFx() {
   }
 }
 
+function center() { const r = $('main').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height, w: r.width }; }
+function sparks(n, scale, colors) {
+  const c = center();
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('div'); s.className = 'spark';
+    const a = Math.PI * 2 * i / n + Math.random() * .5, dist = c.h * scale * (.55 + Math.random() * .45);
+    s.style.left = c.x + 'px'; s.style.top = c.y + 'px';
+    if (colors) { s.style.background = colors[i % colors.length]; s.style.width = s.style.height = (3 + Math.random() * 2.5) + 'vw'; }
+    s.style.animationDuration = (.8 + (scale - 1) * .35) + 's';
+    s.style.setProperty('--dx', Math.cos(a) * dist * 1.5 + 'px');
+    s.style.setProperty('--dy', Math.sin(a) * dist + 'px');
+    document.body.appendChild(s);
+    setTimeout(() => s.remove(), 1600);
+  }
+}
+/* 10ごと：大きく弾んで、輪が広がって、色つきのキラキラがたくさん */
+function bigFx() {
+  const main = $('main');
+  main.classList.remove('pop', 'big');
+  const c = center();                              // 弾む前の位置で輪の中心を決める
+  void main.offsetWidth; main.classList.add('big');
+  [0, 180].forEach((d, i) => setTimeout(() => {
+    const r = document.createElement('div'); r.className = 'ring';
+    const size = c.w * (1.05 + i * .25);
+    r.style.width = r.style.height = size + 'px'; r.style.left = c.x + 'px'; r.style.top = c.y + 'px';
+    if (i) r.style.borderColor = '#fff';
+    document.body.appendChild(r); setTimeout(() => r.remove(), 1000);
+  }, d));
+  sparks(14, 1.2);
+  setTimeout(() => sparks(18, 2.0, ['#ffd24a', '#ff8a1f', '#fff', '#ff6fa5']), 120);
+}
+
+/* ---------- 目標達成：クラッカーの紙吹雪＋拍手 ---------- */
+const cv = $('confetti'), cx = cv.getContext('2d');
+let bits = [], confT = 0;
+function confetti() {
+  const W = cv.width = innerWidth, H = cv.height = innerHeight;
+  const colors = ['#ff8a1f', '#ffd24a', '#ff6fa5', '#4fc3ff', '#7be07b', '#ffffff', '#b28cff'];
+  for (const side of [0, 1]) {                 // 左下と右下からクラッカー
+    for (let i = 0; i < 110; i++) {
+      const sp = W * (.018 + Math.random() * .02);
+      bits.push({
+        x: side ? W : 0, y: H,
+        vx: (side ? -1 : 1) * W * (.004 + Math.random() * .012),   // 画面の内側へ
+        vy: -sp * (.75 + Math.random() * .5),                       // 上へ打ち上げ
+        w: W * (.008 + Math.random() * .008), h: W * (.014 + Math.random() * .01),
+        c: colors[(Math.random() * colors.length) | 0],
+        r: Math.random() * 6, vr: (Math.random() - .5) * .4,        // 回転
+        f: Math.random() * 6, vf: .12 + Math.random() * .2,         // ひらひら（裏返り）
+      });
+    }
+  }
+  if (!confT) confT = requestAnimationFrame(stepConfetti);
+}
+function stepConfetti() {
+  const W = cv.width, H = cv.height;
+  cx.clearRect(0, 0, W, H);
+  for (const b of bits) {
+    b.vy += W * .0006; b.vx *= .985; b.vy *= .985;
+    b.x += b.vx + Math.sin(b.f) * W * .0015; b.y += b.vy; b.r += b.vr; b.f += b.vf;
+    cx.save(); cx.translate(b.x, b.y); cx.rotate(b.r); cx.scale(1, Math.cos(b.f));
+    cx.fillStyle = b.c; cx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); cx.restore();
+  }
+  bits = bits.filter(b => b.y < H + 40);
+  confT = bits.length ? requestAnimationFrame(stepConfetti) : 0;
+  if (!bits.length) cx.clearRect(0, 0, W, H);
+}
+let actx = null, noiseBuf = null;
+function audio() {
+  if (!actx) {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+function burst(c, out, t, { freq, q = 1, peak, len, type = 'bandpass' }) {
+  const s = c.createBufferSource(); s.buffer = noiseBuf;
+  const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + .002); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 1.5); s.stop(t + len + .02);
+}
+function cheerSound() {
+  let c; try { c = audio(); } catch (e) { return; }
+  const vol = Math.max(0, Math.min(1, Number(settings.volume ?? 0.8)));
+  if (!vol) return;
+  const out = c.createGain(); out.gain.value = vol; out.connect(c.destination);
+  const t0 = c.currentTime + .03;
+  // クラッカーの「パーン！」×2（左右）
+  [0, .07].forEach(dt => {
+    burst(c, out, t0 + dt, { freq: 1200, q: .5, peak: .9, len: .22, type: 'highpass' });
+    const o = c.createOscillator(), g = c.createGain();
+    o.frequency.setValueAtTime(180, t0 + dt); o.frequency.exponentialRampToValueAtTime(45, t0 + dt + .15);
+    g.gain.setValueAtTime(.7, t0 + dt); g.gain.exponentialRampToValueAtTime(.0001, t0 + dt + .18);
+    o.connect(g).connect(out); o.start(t0 + dt); o.stop(t0 + dt + .2);
+  });
+  // 拍手：たくさんの手が少しずつずれて鳴る。はじめが多く、だんだん減る
+  for (let i = 0; i < 170; i++) {
+    const r = Math.pow(Math.random(), 1.5);
+    const t = t0 + .12 + r * 3.2;
+    burst(c, out, t, { freq: 900 + Math.random() * 1500, q: 1.1 + Math.random(), peak: (.18 + Math.random() * .3) * (1 - r * .7), len: .035 + Math.random() * .05 });
+  }
+}
+function celebrate() { confetti(); cheerSound(); }
+
 /* ---------- 通信 ---------- */
 const ch = new BroadcastChannel(MARO.CH);
 const send = m => ch.postMessage({ ...m, ver: MARO.VERSION });
@@ -140,6 +268,7 @@ ch.onmessage = e => {
     switch (m.type) {
       case 'ping': send({ type: 'knockPong' }); break;        // ドックの「カウント用ソースある？」に返事
       case 'knock': knock = maroNormKnock(m.knock); render(!!m.bump); break;
+      case 'settings': if (m.settings) settings = m.settings; break;   // 音量
     }
   } catch (err) { console.error('[マロのっこ]', err); }
 };
