@@ -1,3 +1,11 @@
+/*!
+ * Copyright (c) 2026 moo6gg. All Rights Reserved.
+ * Special thanks Sinonocco.
+ * Free for personal and commercial use.
+ * Unauthorized redistribution and resale are prohibited,
+ * except as permitted by the GitHub Terms of Service.
+ * Provided "AS IS" without warranty.
+ */
 /* =========================================================
  * マロのっこ 共通処理
  *  - ドック ⇔ 配信画面 の通信（BroadcastChannel）
@@ -9,7 +17,7 @@ const MARO = {
   NAME: 'マロのっこ',
   // バージョン番号（ドックの名前の後ろに表示）。直したらここを変える
   //   1つ目：大きな作り直しや公開　2つ目：機能・見た目の追加や変更　3つ目：不具合の修正・小さな調整
-  VERSION: '1.7.2',
+  VERSION: '1.7.3',
   // 保存場所・通信の名前は前の版と同じ（登録済みの画像や設定をそのまま使うため）
   CH: 'maro-fx-v1',
   DB: 'maro-fx',
