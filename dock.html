@@ -169,7 +169,7 @@
   #knWarn button { padding: 3px 8px; font-size: 11px; white-space: nowrap; }
   #knChecking { color: var(--sub); font-size: 11px; margin: 2px 0 6px; }
   #knOk { color: var(--ok); font-size: 11px; margin: 2px 0 6px; }
-  #knNow { text-align: center; font-size: 30px; font-weight: 800; line-height: 1.1; color: var(--accent); margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+  #knNow { text-align: center; font-size: 30px; font-weight: 800; line-height: 1.1; color: #ff9a3c; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
   #knNow small { font-size: 15px; margin-left: 2px; }
   #knNow .real { font-size: 11px; color: var(--sub); font-weight: 400; margin-left: 4px; }
   #knGoalNow { text-align: center; font-size: 12px; color: var(--sub); margin-bottom: 4px; }
@@ -249,7 +249,7 @@
     <div id="knWarn" hidden>
       ⚠ マロカウント用のソース(URL)をOBSのシーンに追加してください。
       <div class="url"><input id="knUrl" readonly><button id="btnKnCopy">URLをコピー</button></div>
-      <div class="note" style="color:#ffe9a3cc">OBSの「ソース」→「＋」→「ブラウザ」で、このURLを貼ります（おすすめの大きさ：幅800×高さ400）。ソースを別のシーンに置いている場合も、このお知らせが出ることがあります。</div>
+      <div class="note" style="color:#ffe9a3cc">ソースの「＋」→「ブラウザ」に貼ります（おすすめ 800×400）</div>
     </div>
     <div id="knOk" hidden>● カウント用ソースとつながっています</div>
     <b>ノックカウンター</b>
@@ -263,8 +263,8 @@
     <label class="check"><input type="checkbox" id="knShow"> マロ表示済みの数を表示する</label>
     <label class="check"><input type="checkbox" id="knGoalOn"> 目標を設定</label>
     <div id="knGoalField">目標 <input type="number" id="knGoal" min="1" max="9999" step="1"> 個</div>
-    <p class="note">マロがエフェクトで消えたとき（ON AIR中に ◀▶ で次へ進んだときも）に＋1します。「隠す」や、すでに済のマロでは増えません。「済を未使用に戻す」「済を一覧から削除」をしても数は減りません。9999を超えると配信には「OVER」と出ます。数はOBSを閉じても残ります。</p>
-    <div class="credit">アイデア提供：Wazumiさん（ふうさん）</div>
+    <p class="note">マロ消化でカウントが増えます。⚠ 隠す(H)は済みになりません。<br>数はOBSを閉じても残ります、手動で０リセットしてください。</p>
+    <div class="credit">アイデア提供：Wazumiさん</div>
   </div>
 </details>
 
