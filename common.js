@@ -17,7 +17,7 @@ const MARO = {
   NAME: 'マロのっこ',
   // バージョン番号（ドックの名前の後ろに表示）。直したらここを変える
   //   1つ目：大きな作り直しや公開　2つ目：機能・見た目の追加や変更　3つ目：不具合の修正・小さな調整
-  VERSION: '1.7.3',
+  VERSION: '1.8.0',
   // 保存場所・通信の名前は前の版と同じ（登録済みの画像や設定をそのまま使うため）
   CH: 'maro-fx-v1',
   DB: 'maro-fx',
@@ -121,6 +121,38 @@ function maroLoadSettings() {
 }
 function maroSaveSettings(s) {
   try { localStorage.setItem(MARO.SETTINGS_KEY, JSON.stringify(s)); } catch (e) {}
+}
+
+/* ---------------- ノックカウンター（マロ企画配信） ----------------
+ * アイデア提供：Wazumiさん（ふうさん）
+ * マロが「済」になった瞬間に＋1する専用のカウンター。
+ * 一覧の済の数とは別に数えるので、「済を未使用に戻す」「済を一覧から削除」をしても減らない。 */
+const KNOCK = {
+  KEY: 'maro-fx-knock',
+  MAX_SHOW: 9999,      // これを超えたら「OVER」と表示（中では数え続ける）
+  MAX: 99999999,
+};
+const DEFAULT_KNOCK = {
+  count: 0,            // 今のカウント（〇本目）
+  show: true,          // カウント用ソースに数字を出す
+  goalOn: false,       // 目標を設定する
+  goal: 10,            // 目標の数
+};
+function maroNormKnock(k) {
+  const s = { ...DEFAULT_KNOCK, ...(k || {}) };
+  const int = (v, lo, hi, d) => { v = Math.floor(Number(v)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
+  s.count = int(s.count, 0, KNOCK.MAX, 0);
+  s.goal = int(s.goal, 1, KNOCK.MAX_SHOW, DEFAULT_KNOCK.goal);
+  s.show = s.show !== false;
+  s.goalOn = !!s.goalOn;
+  return s;
+}
+function maroLoadKnock() {
+  try { return maroNormKnock(JSON.parse(localStorage.getItem(KNOCK.KEY) || 'null')); }
+  catch (e) { return maroNormKnock(null); }
+}
+function maroSaveKnock(k) {
+  try { localStorage.setItem(KNOCK.KEY, JSON.stringify(k)); } catch (e) {}
 }
 
 /* ---------------- 効果音 ---------------- */
