@@ -31,7 +31,7 @@
   }
   #box.off #main, #box.off #goal { opacity: 0; }        /* 「マロ表示済みの数を表示する」を外したとき（時計は残す） */
   #main, #goal { transition: opacity .35s; }
-  /* 強制タイマーの丸い時計：「〇本済」の右 */
+  /* 強制タイマーの丸い時計：「〇個済」の右 */
   #row { display: flex; justify-content: center; align-items: center; gap: 1vw; }
   /* キャンバスは膨らむ分まで入る大きさ（37vw）。ふだんの時計は約23vwなので、まわりの余白はレイアウトに数えない（下の行との隙間をつめる）。少し右に寄せる */
   #clock { display: none; width: 37vw; height: 37vw; flex: none; margin: -8.5vw -4vw -8.5vw 3vw; position: relative; z-index: 1; }
@@ -107,7 +107,7 @@
 /* =========================================================
  * マロのっこ ノックカウンター（OBSのブラウザソース用）
  *  - 数字はドックから届く。ドックが閉じていても、保存されている数字を表示する
- *  - 強制タイマーの丸い時計も、ここ（「〇本済」の右）に出す
+ *  - 強制タイマーの丸い時計も、ここ（「〇個済」の右）に出す
  *  - アイデア提供：Wazumiさん
  * ========================================================= */
 const $ = id => document.getElementById(id);
@@ -126,7 +126,7 @@ function render(bump) {
   const over = k.count > KNOCK.MAX_SHOW;
   const main = $('main');
   main.classList.toggle('over', over);
-  main.innerHTML = over ? 'OVER' : digits(k.count) + '<span class="unit">本済</span>';
+  main.innerHTML = over ? 'OVER' : digits(k.count) + '<span class="unit">個済</span>';
   const g = k.goalOn && k.goal > 0;
   $('goal').hidden = !g;
   if (g) {
