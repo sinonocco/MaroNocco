@@ -17,7 +17,7 @@ const MARO = {
   NAME: 'マロのっこ',
   // バージョン番号（ドックの名前の後ろに表示）。直したらここを変える
   //   1つ目：大きな作り直しや公開　2つ目：機能・見た目の追加や変更　3つ目：不具合の修正・小さな調整
-  VERSION: '1.10.0',
+  VERSION: '1.11.0',
   // 保存場所・通信の名前は前の版と同じ（登録済みの画像や設定をそのまま使うため）
   CH: 'maro-fx-v1',
   DB: 'maro-fx',
@@ -32,10 +32,12 @@ const EFFECTS = {
   poof:  { label: 'ボン',       emoji: '💨', key: '3', dur: 1.2 },
 };
 
-/* 強制タイマーで使うエフェクト（ボタンや効果音の設定には出さない。音はボンの音を使う） */
+/* 強制タイマーで使うエフェクト（ボタンには出さない。効果音の設定には出す） */
 const TIMER_FX = {
-  shatter: { label: 'ガラス割れ', emoji: '💥', dur: 2.4, sound: 'poof' },
+  crash: { label: 'クラッシュ', emoji: '💥', dur: 2.4 },
 };
+/* 効果音の設定に並べる音（エフェクトの音＋クラッシュの音） */
+const SOUND_KINDS = { ...EFFECTS, ...TIMER_FX };
 function maroFx(kind) { return EFFECTS[kind] || TIMER_FX[kind] || null; }
 
 const DEFAULT_SETTINGS = {
@@ -47,8 +49,8 @@ const DEFAULT_SETTINGS = {
   shadow: true,         // 画像の影
   nokko: true,          // 配信のマロの右下にしののっこを表示
   volume: 0.8,          // 全体音量
-  vol_burn: 1.0, vol_shine: 1.0, vol_poof: 1.0,
-  snd_burn: 'synth', snd_shine: 'synth', snd_poof: 'synth', // synth | file
+  vol_burn: 1.0, vol_shine: 1.0, vol_poof: 1.0, vol_crash: 1.0,
+  snd_burn: 'synth', snd_shine: 'synth', snd_poof: 'synth', snd_crash: 'synth', // synth | file
   autoNext: true,       // エフェクト後に次の未使用を自動選択
 };
 
@@ -146,7 +148,7 @@ const DEFAULT_KNOCK = {
   goalOn: false,       // 目標を設定する
   goal: 10,            // 目標の数
   timerOn: false,      // 強制タイマーを利用する
-  timerSec: 60,        // 〇〇秒ごとにポンする
+  timerSec: 60,        // 〇〇秒ごとにクラッシュする
 };
 function maroNormKnock(k) {
   const s = { ...DEFAULT_KNOCK, ...(k || {}) };
@@ -194,7 +196,7 @@ class MaroSfx {
   /** kind: burn|shine|poof  opts: {volume, duration, buffer, delay} */
   play(kind, opts = {}) {
     const c = this.get();
-    const { volume = 1, duration = EFFECTS[kind].dur, buffer = null, delay = 0 } = opts;
+    const { volume = 1, duration = maroFx(kind).dur, buffer = null, delay = 0 } = opts;
     const t = c.currentTime + 0.02 + delay;
     const out = c.createGain();
     out.gain.value = volume;
@@ -205,7 +207,7 @@ class MaroSfx {
       return;
     }
     const send = c.createGain();     // 残響へ送る量
-    send.gain.value = { burn: 0.15, shine: 0.7, poof: 0.3 }[kind];
+    send.gain.value = { burn: 0.15, shine: 0.7, poof: 0.3, crash: 0.35 }[kind];
     out.connect(send); send.connect(this.rev);
     this['_' + kind](c, t, out, duration);
   }
@@ -334,6 +336,52 @@ class MaroSfx {
     const g = c.createGain();
     this._env(g, t, [[0, 0.0001], [0.03, 0.12], [0.4, 0.0001]]);
     n.connect(bp).connect(g).connect(out);
+  }
+
+  /* 💥 クラッシュ：ドカン（爆破）＋ ガシャーン（ガラスが割れる）＋ カラカラ（かけらが落ちる） */
+  _crash(c, t, out) {
+    // 爆破の低い「ドン」
+    const o = c.createOscillator(), og = c.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(95, t);
+    o.frequency.exponentialRampToValueAtTime(28, t + 0.7);
+    this._env(og, t, [[0, 0.0001], [0.008, 0.55], [0.9, 0.0001]]);
+    o.connect(og).connect(out); o.start(t); o.stop(t + 1.0);
+    // 爆風の「ゴォッ」
+    const n = this._noiseSrc(c, t, 1.8, Math.random() * 3);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.6;
+    lp.frequency.setValueAtTime(3200, t);
+    lp.frequency.exponentialRampToValueAtTime(260, t + 1.4);
+    const ng = c.createGain();
+    this._env(ng, t, [[0, 0.0001], [0.01, 0.45], [0.25, 0.18], [1.6, 0.0001]]);
+    n.connect(lp).connect(ng).connect(out);
+    // ガラスが割れる瞬間の「パキッ」
+    const ck = this._noiseSrc(c, t, 0.08, Math.random() * 3);
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
+    const cg = c.createGain();
+    this._env(cg, t, [[0, 0.0001], [0.002, 0.45], [0.07, 0.0001]]);
+    ck.connect(hp).connect(cg).connect(out);
+    // 「ガシャーン」：高い音のかけらがたくさん、少しずつずれて鳴る
+    const shard = (st, f, vol, dec) => {
+      const so = c.createOscillator(), sg = c.createGain();
+      so.type = 'sine'; so.frequency.value = f;
+      this._env(sg, st, [[0, 0.0001], [0.002, vol], [dec, 0.0001]]);
+      so.connect(sg).connect(out); so.start(st); so.stop(st + dec + 0.02);
+    };
+    for (let i = 0; i < 46; i++) {
+      const st = t + 0.005 + Math.pow(Math.random(), 2) * 0.35;
+      shard(st, 2800 + Math.random() * 6500, 0.03 + Math.random() * 0.05, 0.08 + Math.random() * 0.3);
+    }
+    const sh = this._noiseSrc(c, t, 0.6, Math.random() * 3);
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 6000; bp.Q.value = 0.8;
+    const sg = c.createGain();
+    this._env(sg, t, [[0, 0.0001], [0.01, 0.25], [0.5, 0.0001]]);
+    sh.connect(bp).connect(sg).connect(out);
+    // 「カラカラ」：落ちたかけらの小さな音
+    for (let i = 0; i < 22; i++) {
+      const st = t + 0.35 + Math.random() * 0.9;
+      shard(st, 3500 + Math.random() * 5000, 0.02 + Math.random() * 0.04, 0.05 + Math.random() * 0.12);
+    }
   }
 }
 
