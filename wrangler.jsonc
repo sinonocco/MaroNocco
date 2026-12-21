@@ -1,0 +1,8 @@
+// Cloudflare Workers で配信するための設定（静的ファイルを配るだけ。プログラムは動かしません）
+{
+  "name": "maronocco",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./"
+  }
+}
