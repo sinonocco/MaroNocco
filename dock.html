@@ -162,6 +162,23 @@
   .snd .btns { display: flex; gap: 6px; }
   .danger { color: #ffb3ba; }
   .note { color: var(--sub); font-size: 11px; margin: 4px 0; }
+  /* マロ企画配信（ノックカウンター） */
+  #knWarn { background: #4a3d12; border: 1px solid #c9a227; color: #ffe9a3; border-radius: 8px; padding: 6px 8px; font-size: 12px; margin: 2px 0 6px; }
+  #knWarn .url { display: flex; gap: 4px; margin-top: 5px; }
+  #knWarn input { flex: 1; min-width: 0; font: 11px ui-monospace, Consolas, monospace; background: #15161d; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 5px; user-select: text; }
+  #knWarn button { padding: 3px 8px; font-size: 11px; white-space: nowrap; }
+  #knChecking { color: var(--sub); font-size: 11px; margin: 2px 0 6px; }
+  #knOk { color: var(--ok); font-size: 11px; margin: 2px 0 6px; }
+  #knNow { text-align: center; font-size: 30px; font-weight: 800; line-height: 1.1; color: var(--accent); margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+  #knNow small { font-size: 15px; margin-left: 2px; }
+  #knNow .real { font-size: 11px; color: var(--sub); font-weight: 400; margin-left: 4px; }
+  #knGoalNow { text-align: center; font-size: 12px; color: var(--sub); margin-bottom: 4px; }
+  .knBtns { display: flex; gap: 6px; justify-content: center; margin: 4px 0 2px; }
+  .knBtns button { min-width: 52px; }
+  #knGoalField { display: flex; align-items: center; gap: 6px; margin: 4px 0 0 24px; font-size: 12px; color: var(--sub); }
+  #knGoal { width: 80px; font: inherit; background: #15161d; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+  #knGoal:disabled { opacity: .4; }
+  .credit { color: var(--sub); font-size: 10px; text-align: right; margin-top: 4px; }
   .keys { color: var(--sub); font-size: 11px; line-height: 1.8; }
   #toast { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); background: #000d; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; z-index: 10; }
   #toast.show { opacity: 1; }
@@ -222,6 +239,32 @@
     </div>
     <div class="row" style="margin-top:6px"><button id="btnClear" class="danger">すべての画像を削除</button></div>
     <p class="note">画像はOBSの中にだけ保存され、どこにも送信されません。元の画像ファイルは消えません。</p>
+  </div>
+</details>
+
+<details id="dPlan">
+  <summary>🎪 マロ企画配信</summary>
+  <div class="dBody">
+    <div id="knChecking">カウント用ソースを確認しています…</div>
+    <div id="knWarn" hidden>
+      ⚠ マロカウント用のソース(URL)をOBSのシーンに追加してください。
+      <div class="url"><input id="knUrl" readonly><button id="btnKnCopy">URLをコピー</button></div>
+      <div class="note" style="color:#ffe9a3cc">OBSの「ソース」→「＋」→「ブラウザ」で、このURLを貼ります（おすすめの大きさ：幅800×高さ400）。ソースを別のシーンに置いている場合も、このお知らせが出ることがあります。</div>
+    </div>
+    <div id="knOk" hidden>● カウント用ソースとつながっています</div>
+    <b>ノックカウンター</b>
+    <div id="knNow">0<small>本目</small></div>
+    <div id="knGoalNow" hidden></div>
+    <div class="knBtns">
+      <button id="btnKnPlus" title="カウントを1つ増やす">＋1</button>
+      <button id="btnKnMinus" title="カウントを1つ減らす">−1</button>
+      <button id="btnKnReset" class="danger" title="カウントを0に戻す（2回押す）">0にリセット</button>
+    </div>
+    <label class="check"><input type="checkbox" id="knShow"> マロ表示済みの数を表示する</label>
+    <label class="check"><input type="checkbox" id="knGoalOn"> 目標を設定</label>
+    <div id="knGoalField">目標 <input type="number" id="knGoal" min="1" max="9999" step="1"> 個</div>
+    <p class="note">マロがエフェクトで消えたとき（ON AIR中に ◀▶ で次へ進んだときも）に＋1します。「隠す」や、すでに済のマロでは増えません。「済を未使用に戻す」「済を一覧から削除」をしても数は減りません。9999を超えると配信には「OVER」と出ます。数はOBSを閉じても残ります。</p>
+    <div class="credit">アイデア提供：Wazumiさん（ふうさん）</div>
   </div>
 </details>
 
@@ -304,6 +347,8 @@ ch.onmessage = e => {
       if (shownId != null) { const im = images.find(x => x.id === shownId); if (im) { sendShow(im, 'none', 0); airRv = 0; } else shownId = null; }
       break;
     case 'pong': lastPong = Date.now(); break;
+    case 'knockPong': lastKnockPong = Date.now(); updateKnockConn(); return;   // カウント用ソースの返事（配信画面の接続とは別）
+    case 'knockHello': lastKnockPong = Date.now(); sendKnock(false); updateKnockConn(); return;
     case 'state': {
       lastPong = Date.now();
       if (pendingSeq) {                                  // 「表示して」を送ったのに、まだ表示し終わっていない
@@ -326,7 +371,7 @@ ch.onmessage = e => {
   }
   updateConn();
 };
-function pushAll() { send({ type: 'settings', settings }); pushSounds(); }
+function pushAll() { send({ type: 'settings', settings }); pushSounds(); sendKnock(false); }
 function pushSounds() {
   const s = {};
   for (const k of Object.keys(EFFECTS)) s[k] = (settings['snd_' + k] === 'file' && sounds[k]) ? sounds[k].blob : null;
@@ -348,7 +393,7 @@ function updateConn() {
   // 文字の表示はなし（場所を空けるため）。状態はランプの色と、マウスを乗せたときの説明で分かる
   $('dot').title = on ? (air ? (busy ? 'エフェクト中…' : 'ON AIR 中') : '配信画面 接続OK') : '配信画面 未接続';
 }
-setInterval(() => { send({ type: 'ping' }); updateConn(); }, 1500);
+setInterval(() => { send({ type: 'ping' }); updateConn(); updateKnockConn(); }, 1500);
 
 /* ---------- 通知 ---------- */
 let toastT;
@@ -437,8 +482,10 @@ async function addFiles(fileList, fromFolder = false) {
 
 async function setDone(id, done) {
   const im = images.find(x => x.id === id); if (!im) return;
+  const was = !!im.done;
   im.done = done;
   if (done) im.isNew = false;
+  if (done && !was) knockAdd(1);                 // 未使用 → 済 になった瞬間だけ数える（済のマロをもう一度消しても増えない）
   await saveImage(im);
 }
 async function saveImage(im) {
@@ -872,6 +919,72 @@ async function previewSound(kind) {
   sfx.play(kind, { volume: settings.volume * settings['vol_' + kind], duration: EFFECTS[kind].dur / settings.speed, buffer });
 }
 function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+
+/* ---------- マロ企画配信：ノックカウンター（アイデア提供：Wazumiさん） ----------
+ * 数はドックが持ち、OBSの中（localStorage）に保存して、カウント用ソース（counter.html）へ送る。
+ * カウント用ソースがなくても数え続ける（送った通信は誰も受け取らないだけで、エラーにはならない）。 */
+let knock = maroLoadKnock();
+let lastKnockPong = 0;
+let knockCheckFrom = 0;          // 「マロ企画配信」を開いた時刻（確認中の表示用）
+function knockConnected() { return Date.now() - lastKnockPong < 4500; }
+function sendKnock(bump) { send({ type: 'knock', knock, bump: !!bump }); }
+function setKnock(patch, bump = false) {
+  knock = maroNormKnock({ ...knock, ...patch });
+  maroSaveKnock(knock);
+  sendKnock(bump);
+  renderKnock();
+}
+function knockAdd(n) { setKnock({ count: knock.count + n }, n > 0); }
+function renderKnock() {
+  const k = knock;
+  $('knNow').innerHTML = k.count > KNOCK.MAX_SHOW
+    ? `OVER<span class="real">（${k.count}）</span>`
+    : `${k.count}<small>本目</small>`;
+  $('btnKnMinus').disabled = k.count <= 0;
+  $('knShow').checked = k.show;
+  $('knGoalOn').checked = k.goalOn;
+  if (document.activeElement !== $('knGoal')) $('knGoal').value = k.goal;
+  $('knGoal').disabled = !k.goalOn;
+  $('knGoalNow').hidden = !k.goalOn;
+  if (k.goalOn) $('knGoalNow').textContent = `目標 ${k.goal}個 ／ 残り ${Math.max(0, k.goal - k.count)}個`;
+}
+function updateKnockConn() {
+  const open = $('dPlan').open;
+  const on = knockConnected();
+  const checking = !on && Date.now() - knockCheckFrom < 2000;
+  $('knChecking').hidden = !open || on || !checking;
+  $('knWarn').hidden = !open || on || checking;
+  $('knOk').hidden = !on;
+}
+$('knUrl').value = new URL('counter.html', location.href).href.replace(/[?#].*$/, '');
+$('knUrl').onfocus = e => e.target.select();
+$('btnKnCopy').onclick = async () => {
+  const el = $('knUrl');
+  let ok = false;
+  try { await navigator.clipboard.writeText(el.value); ok = true; } catch (e) {}
+  if (!ok) { try { el.focus(); el.select(); ok = document.execCommand('copy'); } catch (e) {} }
+  toast(ok ? 'URLをコピーしました' : 'URLを選んで Ctrl+C でコピーしてください');
+};
+$('dPlan').addEventListener('toggle', () => {
+  if (!$('dPlan').open) return;
+  knockCheckFrom = Date.now();
+  send({ type: 'ping' });
+  updateKnockConn();
+  setTimeout(updateKnockConn, 2100);
+});
+$('btnKnPlus').onclick = () => knockAdd(1);
+$('btnKnMinus').onclick = () => { if (knock.count > 0) knockAdd(-1); };
+$('btnKnReset').onclick = () => {
+  if (!knock.count) return;
+  if (!confirmTwice('btnKnReset', '本当に0にする（もう一度押す）')) return;
+  setKnock({ count: 0 }); toast('カウントを0にしました');
+};
+$('knShow').onchange = e => setKnock({ show: e.target.checked });
+$('knGoalOn').onchange = e => setKnock({ goalOn: e.target.checked });
+$('knGoal').onchange = e => { setKnock({ goal: e.target.value }); $('knGoal').value = knock.goal; };
+$('knGoal').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+renderKnock(); updateKnockConn();
 
 /* ---------- 開始 ---------- */
 maroApplyIcon();
