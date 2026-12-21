@@ -33,8 +33,8 @@
   #main, #goal { transition: opacity .35s; }
   /* 強制タイマーの丸い時計：「〇本目」の右 */
   #row { display: flex; justify-content: center; align-items: center; gap: 1vw; }
-  /* キャンバスは膨らむ分まで入る大きさ（30vw）。ふだんの時計は約18.5vwなので、上下の余白はレイアウトに数えない（下の行との隙間をつめる） */
-  #clock { display: none; width: 30vw; height: 30vw; flex: none; margin: -5.75vw 0; position: relative; z-index: 1; }
+  /* キャンバスは膨らむ分まで入る大きさ（37vw）。ふだんの時計は約23vwなので、まわりの余白はレイアウトに数えない（下の行との隙間をつめる）。少し右に寄せる */
+  #clock { display: none; width: 37vw; height: 37vw; flex: none; margin: -8.5vw -4vw -8.5vw 3vw; position: relative; z-index: 1; }
   #row.withClock #clock { display: block; }
   #row.withClock #main { font-size: 17vw; }
   #box.reached { --edge: #ff6fa5; --deep: #d9467f; }        /* 目標達成：文字はピンク */
