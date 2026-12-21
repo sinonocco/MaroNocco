@@ -1,0 +1,5 @@
+# Cloudflare Pages 用の設定（GitHub Pages では普通のファイルとして無視されます）
+# 更新したらOBSにすぐ新しい版が届くよう、毎回サーバーに確認させる
+/*
+  Cache-Control: no-cache
+  X-Content-Type-Options: nosniff
