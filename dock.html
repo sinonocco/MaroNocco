@@ -186,6 +186,9 @@
   #tmSec:disabled { opacity: .4; }
   .warnMark { color: #ffd21f; }                              /* 注意マークは黄色 */
   .warnText { color: var(--text); }
+  .secHead { display: inline-flex; align-items: center; gap: 4px; }
+  .secHead .ico { width: 18px; height: 18px; flex: none; }
+  .secHead .emo { font-size: 15px; line-height: 1; }
   .credit { color: var(--sub); font-size: 10px; text-align: right; margin-top: 4px; }
   .keys { color: var(--sub); font-size: 11px; line-height: 1.8; }
   #toast { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); background: #000d; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; z-index: 10; }
@@ -260,7 +263,7 @@
       <div class="note" style="color:#ffe9a3cc">ソースの「＋」→「ブラウザ」に貼ります（おすすめ 800×400）</div>
     </div>
     <div id="knOk" hidden>● カウント用ソースとつながっています</div>
-    <b>ノックカウンター</b>
+    <b class="secHead"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 2.2c.7.7.7 1.8 0 2.5L9.3 15.9l-1.6.6-.1.1-3 3c.2.5.1 1-.3 1.4-.5.5-1.3.5-1.8 0s-.5-1.3 0-1.8c.4-.4.9-.5 1.4-.3l3-3 .1-.1.6-1.6L18.1 2.2c.7-.7 1.8-.7 2.5 0z" fill="#d9a35b" stroke="#8a5a22" stroke-width=".8" stroke-linejoin="round"/></svg>ノックカウンター</b>
     <div id="knNow">0<small>本目</small></div>
     <div id="knGoalNow" hidden></div>
     <div class="knBtns">
@@ -272,7 +275,7 @@
     <label class="check"><input type="checkbox" id="knGoalOn"> 目標を設定</label>
     <div id="knGoalField">目標 <input type="number" id="knGoal" min="1" max="9999" step="1"> 個</div>
     <p class="note">マロ消化でカウントが増えます。<span class="warnMark">⚠</span> <b class="warnText">隠す(H)は済みになりません。</b><br>数はOBSを閉じても残ります、手動で０リセットしてください。</p>
-    <div class="tmHead"><b>強制タイマー</b><span id="tmNow"></span></div>
+    <div class="tmHead"><b class="secHead"><span class="emo">⏱️</span>強制タイマー</b><span id="tmNow"></span></div>
     <label class="check"><input type="checkbox" id="tmOn"> 強制タイマーを利用する</label>
     <div id="tmField"><input type="number" id="tmSec" min="5" max="3600" step="1"> 秒ごとにクラッシュする</div>
     <div class="credit">アイデア提供：Wazumiさん</div>
