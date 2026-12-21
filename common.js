@@ -143,7 +143,7 @@ const KNOCK = {
   TIMER_MAX: 3600,
 };
 const DEFAULT_KNOCK = {
-  count: 0,            // 今のカウント（〇本目）
+  count: 0,            // 今のカウント（〇本済）
   show: true,          // カウント用ソースに数字を出す
   goalOn: false,       // 目標を設定する
   goal: 10,            // 目標の数
