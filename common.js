@@ -17,7 +17,7 @@ const MARO = {
   NAME: 'マロのっこ',
   // バージョン番号（ドックの名前の後ろに表示）。直したらここを変える
   //   1つ目：大きな作り直しや公開　2つ目：機能・見た目の追加や変更　3つ目：不具合の修正・小さな調整
-  VERSION: '1.9.0',
+  VERSION: '1.10.0',
   // 保存場所・通信の名前は前の版と同じ（登録済みの画像や設定をそのまま使うため）
   CH: 'maro-fx-v1',
   DB: 'maro-fx',
@@ -31,6 +31,12 @@ const EFFECTS = {
   shine: { label: 'ひかりマロ', emoji: '✨', key: '2', dur: 3.2 },
   poof:  { label: 'ボン',       emoji: '💨', key: '3', dur: 1.2 },
 };
+
+/* 強制タイマーで使うエフェクト（ボタンや効果音の設定には出さない。音はボンの音を使う） */
+const TIMER_FX = {
+  shatter: { label: 'ガラス割れ', emoji: '💥', dur: 2.4, sound: 'poof' },
+};
+function maroFx(kind) { return EFFECTS[kind] || TIMER_FX[kind] || null; }
 
 const DEFAULT_SETTINGS = {
   widthPct: 100,         // ヨコの大きさ（画面の幅に対する%）
@@ -131,18 +137,24 @@ const KNOCK = {
   KEY: 'maro-fx-knock',
   MAX_SHOW: 9999,      // これを超えたら「OVER」と表示（中では数え続ける）
   MAX: 99999999,
+  TIMER_MIN: 5,        // 強制タイマーの秒数の範囲
+  TIMER_MAX: 3600,
 };
 const DEFAULT_KNOCK = {
   count: 0,            // 今のカウント（〇本目）
   show: true,          // カウント用ソースに数字を出す
   goalOn: false,       // 目標を設定する
   goal: 10,            // 目標の数
+  timerOn: false,      // 強制タイマーを利用する
+  timerSec: 60,        // 〇〇秒ごとにポンする
 };
 function maroNormKnock(k) {
   const s = { ...DEFAULT_KNOCK, ...(k || {}) };
   const int = (v, lo, hi, d) => { v = Math.floor(Number(v)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
   s.count = int(s.count, 0, KNOCK.MAX, 0);
   s.goal = int(s.goal, 1, KNOCK.MAX_SHOW, DEFAULT_KNOCK.goal);
+  s.timerSec = int(s.timerSec, KNOCK.TIMER_MIN, KNOCK.TIMER_MAX, DEFAULT_KNOCK.timerSec);
+  s.timerOn = !!s.timerOn;
   s.show = s.show !== false;
   s.goalOn = !!s.goalOn;
   return s;

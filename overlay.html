@@ -82,6 +82,7 @@ ch.onmessage = async (e) => {
       case 'scrollBy':  scrollByPx((+m.screens || 0) * H + (+m.px || 0)); break;
       case 'guide':     guideUntil = performance.now() + 5000; break;
       case 'testSound': playSound(m.kind, EFFECTS[m.kind].dur / settings.speed); break;
+      case 'timer':     setTimer(m); break;
     }
   } catch (err) { console.error('[マロのっこ]', err); }
 };
@@ -473,7 +474,8 @@ function drawParticles() {
  * エフェクト
  * ========================================================= */
 function startEffect(kind) {
-  if (!showing() || effect || !EFFECTS[kind]) return;
+  const fx = maroFx(kind);
+  if (!showing() || effect || !fx) return;
   if (mode !== 'show') { mode = 'show'; slideOld = null; }
   const v = visRect();
   if (!v) {                                   // 画面の外に隠れているときは、エフェクトなしで消したことにする
@@ -481,13 +483,14 @@ function startEffect(kind) {
     send({ type: 'effectDone', kind, id }); sendState(); return;
   }
   rect = { x: v.x, y: v.y, w: v.w, h: v.h };
-  const dur = EFFECTS[kind].dur / settings.speed;
-  const maker = { burn: burnEffect, shine: shineEffect, poof: poofEffect }[kind];
+  const dur = fx.dur / settings.speed;
+  const maker = { burn: burnEffect, shine: shineEffect, poof: poofEffect, shatter: shatterEffect }[kind];
   const nk = { x: cur.x, y: H - tPos, w: cur.w, fullH: cur.fullH };
   effect = maker(dur, snapshot(v));
   effect.nokko = nk; effect.t0 = performance.now();
   effect.kind = kind;
-  playSound(kind, dur, kind === 'poof' ? dur * 0.1 : 0);
+  if (kind === 'shatter') playSound('poof', EFFECTS.poof.dur / settings.speed, dur * SHATTER_BREAK);   // 割れる瞬間に「ボンっ」
+  else playSound(kind, dur, kind === 'poof' ? dur * 0.1 : 0);
   sendState();
 }
 function finishEffect() {
@@ -741,6 +744,208 @@ function poofEffect(dur, snap) {
   };
 }
 
+
+/* 多角形を四角 R で切り取る（Sutherland–Hodgman） */
+function clipRect(poly, R) {
+  const edges = [
+    [p => p[0] >= R.x,       (a, b) => { const t = (R.x - a[0]) / (b[0] - a[0]); return [R.x, a[1] + (b[1] - a[1]) * t]; }],
+    [p => p[0] <= R.x + R.w, (a, b) => { const t = (R.x + R.w - a[0]) / (b[0] - a[0]); return [R.x + R.w, a[1] + (b[1] - a[1]) * t]; }],
+    [p => p[1] >= R.y,       (a, b) => { const t = (R.y - a[1]) / (b[1] - a[1]); return [a[0] + (b[0] - a[0]) * t, R.y]; }],
+    [p => p[1] <= R.y + R.h, (a, b) => { const t = (R.y + R.h - a[1]) / (b[1] - a[1]); return [a[0] + (b[0] - a[0]) * t, R.y + R.h]; }],
+  ];
+  let out = poly;
+  for (const [inside, cross] of edges) {
+    const src = out; out = [];
+    for (let i = 0; i < src.length; i++) {
+      const a = src[i], b = src[(i + 1) % src.length];
+      if (inside(a)) { out.push(a); if (!inside(b)) out.push(cross(a, b)); }
+      else if (inside(b)) out.push(cross(a, b));
+    }
+    if (!out.length) break;
+  }
+  return out;
+}
+
+/* 💥 ガラス割れ（強制タイマー用）：ヒビが走って、ポンッと割れて、かけらが崩れ落ちる */
+const SHATTER_BREAK = 0.14;              // 割れる瞬間（エフェクトの長さに対する割合）
+function shatterEffect(dur, snap) {
+  const R = { ...rect };
+  const t0 = performance.now();
+  const S = R.w / 560;
+  const px = R.x + R.w * rand(0.4, 0.6), py = R.y + R.h * rand(0.35, 0.6);   // ヒビの中心
+  // ヒビ：中心から放射状に、少しずつ曲がりながら伸びる線
+  const cracks = [];
+  const NR = 11;
+  for (let i = 0; i < NR; i++) {
+    const a0 = i / NR * Math.PI * 2 + rand(-0.15, 0.15);
+    const pts = [[px, py]];
+    let a = a0, x = px, y = py;
+    const L = Math.hypot(R.w, R.h) * 0.75, n = 6;
+    for (let j = 0; j < n; j++) {
+      a += rand(-0.25, 0.25);
+      x += Math.cos(a) * L / n * rand(0.7, 1.2); y += Math.sin(a) * L / n * rand(0.7, 1.2);
+      pts.push([x, y]);
+    }
+    cracks.push(pts);
+  }
+  // かけら：ヒビの中心から放射状の線と同心円で切り分けた多角形
+  const pieces = [];
+  const rings = [0, 0.12, 0.3, 0.55, 0.85, 1.6].map(r => r * Math.max(R.w, R.h));
+  const angs = []; for (let i = 0; i < NR; i++) angs.push(i / NR * Math.PI * 2 + rand(-0.12, 0.12));
+  const pt = (a, r) => [px + Math.cos(a) * r, py + Math.sin(a) * r];
+  for (let ri = 0; ri < rings.length - 1; ri++) {
+    for (let ai = 0; ai < NR; ai++) {
+      const a1 = angs[ai], a2 = angs[(ai + 1) % NR] + (ai === NR - 1 ? Math.PI * 2 : 0);
+      const r1 = rings[ri] * rand(0.92, 1.08), r2 = rings[ri + 1] * rand(0.92, 1.08);
+      let poly = ri === 0 ? [[px, py], pt(a1, r2), pt((a1 + a2) / 2, r2), pt(a2, r2)]
+                            : [pt(a1, r1), pt(a1, r2), pt((a1 + a2) / 2, r2), pt(a2, r2), pt(a2, r1)];
+      // マロの四角で切り取る（外にはみ出した部分はなくす）
+      poly = clipRect(poly, R);
+      if (poly.length < 3) continue;
+      const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length, cy = poly.reduce((s, p) => s + p[1], 0) / poly.length;
+      const ang = Math.atan2(cy - py, cx - px), dist = Math.hypot(cx - px, cy - py);
+      const sp = rand(60, 220) * S * (1 - Math.min(0.7, dist / Math.max(R.w, R.h)));
+      pieces.push({ poly, cx, cy, x: 0, y: 0, vx: Math.cos(ang) * sp + rand(-20, 20) * S, vy: Math.sin(ang) * sp - rand(40, 160) * S,
+        rot: 0, vr: rand(-3, 3), delay: rand(0, 0.12) + dist / Math.max(R.w, R.h) * 0.1 });
+    }
+  }
+  let broke = false, lastT = t0;
+  return {
+    done: false,
+    draw(now) {
+      const k = Math.min(1, (now - t0) / 1000 / dur);
+      const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+      if (k < SHATTER_BREAK) {
+        // ヒビが走る（少し震える）
+        const q = k / SHATTER_BREAK;
+        const sh = 3 * U() * q;
+        ctx.save(); ctx.translate(rand(-sh, sh), rand(-sh, sh));
+        drawCard(R.x, R.y, R.w, R.h, snap);
+        ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        for (const pts of cracks) {
+          const n = Math.max(1, Math.ceil((pts.length - 1) * Math.min(1, q * 1.6)));
+          ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+          for (let j = 1; j <= n; j++) ctx.lineTo(pts[j][0], pts[j][1]);
+          ctx.strokeStyle = 'rgba(40,60,80,0.55)'; ctx.lineWidth = 4 * U(); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 2 * U(); ctx.stroke();
+        }
+        ctx.restore();
+      } else {
+        if (!broke) {                                  // 割れた瞬間：ポンッと煙と、ガラスのきらめき
+          broke = true;
+          for (let i = 0; i < 18; i++) {
+            const a = rand(0, Math.PI * 2), sp = rand(60, 200) * S;
+            addP({ type: 'puff', x: px + Math.cos(a) * 20 * S, y: py + Math.sin(a) * 20 * S, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 20 * S,
+              drag: 2.6, max: rand(0.6, 1.0), size: rand(26, 50) * S * (0.6 + S * 0.4), grow: rand(1.6, 2.3), dark: Math.random() < 0.3 });
+          }
+          for (let i = 0; i < 10; i++) {
+            const a = i / 10 * Math.PI * 2 + rand(-0.2, 0.2), sp = rand(500, 750) * S;
+            addP({ type: 'streak', x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, drag: 6, max: 0.3, size: 18 * S });
+          }
+          for (let i = 0; i < 24; i++) {
+            const a = rand(0, Math.PI * 2), sp = rand(120, 380) * S;
+            addP({ type: 'star', x: px + rand(-0.3, 0.3) * R.w, y: py + rand(-0.3, 0.3) * R.h, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: 300 * S, drag: 1.5,
+              max: rand(0.5, 1.0), size: rand(5, 10) * S, hue: 200, light: 94, rot: rand(0, 1), vr: rand(-4, 4) });
+          }
+        }
+        const tk = (k - SHATTER_BREAK) * dur;           // 割れてからの秒数
+        const fade = 1 - smooth(k, 0.7, 1);
+        for (const p of pieces) {
+          if (tk > p.delay) {
+            p.vy += 1400 * S * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+          }
+          if (p.cy + p.y > H + R.h * 0.5) continue;        // 画面の下に落ちきったかけらは描かない
+          ctx.save();
+          ctx.globalAlpha = fade;
+          ctx.translate(p.cx + p.x, p.cy + p.y); ctx.rotate(p.rot); ctx.translate(-p.cx, -p.cy);
+          ctx.beginPath(); ctx.moveTo(p.poly[0][0], p.poly[0][1]);
+          for (let j = 1; j < p.poly.length; j++) ctx.lineTo(p.poly[j][0], p.poly[j][1]);
+          ctx.closePath();
+          ctx.save(); ctx.clip();
+          ctx.drawImage(snap, R.x, R.y, R.w, R.h);
+          ctx.restore();
+          ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.5 * U(); ctx.stroke();   // ガラスの縁
+          ctx.restore();
+        }
+      }
+      if (k >= 1) this.done = true;
+    }
+  };
+}
+
+/* ---------- 強制タイマーの丸い時計 ----------
+ * ドックから {on, endAt(ミリ秒・Date.now()基準), total(秒)} が届く。
+ * 残り4・3・2秒で膨らみ、1秒で赤く大きく膨らみ、0でポンと消える（マロのエフェクトはドックから届く） */
+let timer = null;                 // {endAt, total, popped}
+function setTimer(m) {
+  if (!m.on) { timer = null; return; }
+  if (timer && timer.endAt === m.endAt) return;
+  timer = { endAt: m.endAt, total: Math.max(1, m.total || 1), popped: false };
+}
+function clockPos(r) { return { x: W - r * 1.7 - 18 * U(), y: r * 1.7 + 18 * U() }; }   // 画面の右上
+function drawClock(now) {
+  if (!timer) return;
+  const u = U(), R0 = 54 * u;
+  const rem = (timer.endAt - Date.now()) / 1000;
+  const c = clockPos(R0);
+  if (rem <= 0) {
+    if (!timer.popped) {                                 // 0：ポンと消える
+      timer.popped = true;
+      for (let i = 0; i < 14; i++) {
+        const a = rand(0, Math.PI * 2), sp = rand(80, 220) * u;
+        addP({ type: 'puff', x: c.x, y: c.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, drag: 3, max: rand(0.4, 0.7), size: rand(16, 30) * u, grow: 2 });
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = i / 8 * Math.PI * 2, sp = 520 * u;
+        addP({ type: 'streak', x: c.x, y: c.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, drag: 6, max: 0.25, size: 14 * u });
+      }
+    }
+    return;
+  }
+  if (!cur || effect) return;                            // マロが出ていないとき・エフェクト中は出さない
+  const red = rem <= 1;
+  let sc = 1;
+  for (const n of [4, 3, 2]) {                           // 4・3・2 のタイミングで膨らむ
+    if (rem <= n && rem > n - 0.4) sc = 1 + 0.28 * Math.sin((n - rem) / 0.4 * Math.PI);
+  }
+  if (red) sc = 1.25 + 0.3 * Math.sin(Math.min(1, (1 - rem) / 0.25) * Math.PI / 2) + 0.04 * Math.sin(now / 45);   // 1：赤く膨らむ
+  const r = R0 * sc;
+  const frac = Math.max(0, Math.min(1, rem / timer.total));
+  const main = red ? '#ff2b2b' : '#ff8a1f', deep = red ? '#b30000' : '#d55f00';
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 10 * u; ctx.shadowOffsetY = 4 * u;
+  ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.fillStyle = red ? '#ffe3e3' : '#fff'; ctx.fill();
+  ctx.shadowColor = 'transparent';
+  // 残り時間の扇形
+  ctx.beginPath(); ctx.moveTo(c.x, c.y);
+  ctx.arc(c.x, c.y, r * 0.84, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+  ctx.closePath(); ctx.fillStyle = red ? 'rgba(255,60,60,0.45)' : 'rgba(255,160,70,0.45)'; ctx.fill();
+  // 縁と目盛り
+  ctx.lineWidth = 7 * u * sc; ctx.strokeStyle = main;
+  ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 2.5 * u * sc; ctx.strokeStyle = deep; ctx.lineCap = 'round';
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
+    ctx.beginPath(); ctx.moveTo(c.x + Math.cos(a) * r * 0.86, c.y + Math.sin(a) * r * 0.86);
+    ctx.lineTo(c.x + Math.cos(a) * r * (i % 3 ? 0.8 : 0.74), c.y + Math.sin(a) * r * (i % 3 ? 0.8 : 0.74)); ctx.stroke();
+  }
+  // 針（残りの位置）
+  const ha = -Math.PI / 2 + Math.PI * 2 * frac;
+  ctx.lineWidth = 3.5 * u * sc; ctx.strokeStyle = deep;
+  ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(c.x + Math.cos(ha) * r * 0.7, c.y + Math.sin(ha) * r * 0.7); ctx.stroke();
+  // 数字
+  const secs = Math.ceil(rem);
+  const txt = secs >= 60 ? Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0') : String(secs);
+  const fs = r * (txt.length <= 2 ? 0.78 : txt.length === 4 ? 0.52 : 0.44);
+  ctx.font = `900 ${fs}px 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', 'Meiryo', system-ui, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = fs * 0.22; ctx.strokeStyle = '#fff'; ctx.lineJoin = 'round';
+  ctx.strokeText(txt, c.x, c.y + fs * 0.04);
+  ctx.fillStyle = main; ctx.fillText(txt, c.x, c.y + fs * 0.04);
+  ctx.restore();
+}
+
 /* ---------- メインループ ---------- */
 let last = performance.now();
 function frame(now) {
@@ -798,6 +1003,7 @@ function frame(now) {
     }
   }
   if (!effect) sendPos();
+  drawClock(now);
   updateParticles(dt);
   drawParticles();
   ctx.restore();
