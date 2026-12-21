@@ -163,10 +163,11 @@
   .danger { color: #ffb3ba; }
   .note { color: var(--sub); font-size: 11px; margin: 4px 0; }
   /* マロ企画配信（ノックカウンター） */
-  #knWarn { background: #4a3d12; border: 1px solid #c9a227; color: #ffe9a3; border-radius: 8px; padding: 6px 8px; font-size: 12px; margin: 2px 0 6px; }
-  #knWarn .url { display: flex; gap: 4px; margin-top: 5px; }
-  #knWarn input { flex: 1; min-width: 0; font: 11px ui-monospace, Consolas, monospace; background: #15161d; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 5px; user-select: text; }
-  #knWarn button { padding: 3px 8px; font-size: 11px; white-space: nowrap; }
+  #knWarn, #ovWarn { background: #4a3d12; border: 1px solid #c9a227; color: #ffe9a3; border-radius: 8px; padding: 6px 8px; font-size: 12px; margin: 2px 0 6px; }
+  #knWarn .url, #ovWarn .url { display: flex; gap: 4px; margin-top: 5px; }
+  #knWarn input, #ovWarn input { flex: 1; min-width: 0; font: 11px ui-monospace, Consolas, monospace; background: #15161d; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 5px; user-select: text; }
+  #knWarn button, #ovWarn button { padding: 3px 8px; font-size: 11px; white-space: nowrap; }
+  #ovWarn { margin: 0 0 8px; }
   #knChecking { color: var(--sub); font-size: 11px; margin: 2px 0 6px; }
   #knOk { color: var(--ok); font-size: 11px; margin: 2px 0 6px; }
   #knNow { text-align: center; font-size: 30px; font-weight: 800; line-height: 1.1; color: #ff9a3c; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
@@ -205,6 +206,12 @@
     <select id="qPos" title="配信のマロの縦の位置"><option value="top">上</option><option value="center">中</option><option value="bottom">下</option></select>
   </div>
 </header>
+
+<div id="ovWarn" hidden>
+  ⚠ マシュマロ表示用のソース(URL)をOBSのシーンに追加してください。
+  <div class="url"><input id="ovUrl" readonly><button id="btnOvCopy">URLをコピー</button></div>
+  ソースの「＋」→「ブラウザ」に貼ります（幅・高さはOBSのキャンバスと同じ、例 1280×720。「OBSで音声を制御する」にチェック）
+</div>
 
 <div class="card">
   <div id="pvWrap">
@@ -391,6 +398,7 @@ function pushSounds() {
   for (const k of Object.keys(SOUND_KINDS)) s[k] = (settings['snd_' + k] === 'file' && sounds[k]) ? sounds[k].blob : null;
   send({ type: 'sounds', sounds: s });
 }
+const dockStart = Date.now();
 function connected() { return Date.now() - lastPong < 4500; }
 function updateConn() {
   const on = connected();
@@ -405,6 +413,7 @@ function updateConn() {
   $('dot').classList.toggle('off', !on);
   const air = on && shownId != null;
   // 文字の表示はなし（場所を空けるため）。状態はランプの色と、マウスを乗せたときの説明で分かる
+  $('ovWarn').hidden = on || Date.now() - dockStart < 2500;   // 起動直後は応答待ちなので出さない
   $('dot').title = on ? (air ? (busy ? 'エフェクト中…' : 'ON AIR 中') : '配信画面 接続OK') : '配信画面 未接続';
 }
 setInterval(() => { send({ type: 'ping' }); updateConn(); updateKnockConn(); }, 1500);
@@ -971,15 +980,19 @@ function updateKnockConn() {
   $('knWarn').hidden = !open || on || checking;
   $('knOk').hidden = !on;
 }
-$('knUrl').value = new URL('counter.html', location.href).href.replace(/[?#].*$/, '');
-$('knUrl').onfocus = e => e.target.select();
-$('btnKnCopy').onclick = async () => {
-  const el = $('knUrl');
-  let ok = false;
-  try { await navigator.clipboard.writeText(el.value); ok = true; } catch (e) {}
-  if (!ok) { try { el.focus(); el.select(); ok = document.execCommand('copy'); } catch (e) {} }
-  toast(ok ? 'URLをコピーしました' : 'URLを選んで Ctrl+C でコピーしてください');
-};
+function setupUrlCopy(inputId, btnId, page) {          // ソースのURLを表示してコピーできるようにする
+  const el = $(inputId);
+  el.value = new URL(page, location.href).href.replace(/[?#].*$/, '');
+  el.onfocus = e => e.target.select();
+  $(btnId).onclick = async () => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(el.value); ok = true; } catch (e) {}
+    if (!ok) { try { el.focus(); el.select(); ok = document.execCommand('copy'); } catch (e) {} }
+    toast(ok ? 'URLをコピーしました' : 'URLを選んで Ctrl+C でコピーしてください');
+  };
+}
+setupUrlCopy('knUrl', 'btnKnCopy', 'counter.html');
+setupUrlCopy('ovUrl', 'btnOvCopy', 'overlay.html');
 $('dPlan').addEventListener('toggle', () => {
   if (!$('dPlan').open) return;
   knockCheckFrom = Date.now();
