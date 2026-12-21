@@ -81,8 +81,7 @@ ch.onmessage = async (e) => {
       case 'effect':    startEffect(m.kind); break;
       case 'scrollBy':  scrollByPx((+m.screens || 0) * H + (+m.px || 0)); break;
       case 'guide':     guideUntil = performance.now() + 5000; break;
-      case 'testSound': playSound(m.kind, EFFECTS[m.kind].dur / settings.speed); break;
-      case 'timer':     setTimer(m); break;
+      case 'testSound': if (maroFx(m.kind)) playSound(m.kind, maroFx(m.kind).dur / settings.speed); break;
     }
   } catch (err) { console.error('[マロのっこ]', err); }
 };
@@ -90,7 +89,7 @@ send({ type: 'hello' });
 
 /* ---------- 音 ---------- */
 async function loadSounds(sounds) {
-  for (const kind of Object.keys(EFFECTS)) {
+  for (const kind of Object.keys(SOUND_KINDS)) {
     const blob = sounds[kind];
     if (blob) {
       try { soundBufs[kind] = await sfx.decode(blob); }
@@ -484,12 +483,12 @@ function startEffect(kind) {
   }
   rect = { x: v.x, y: v.y, w: v.w, h: v.h };
   const dur = fx.dur / settings.speed;
-  const maker = { burn: burnEffect, shine: shineEffect, poof: poofEffect, shatter: shatterEffect }[kind];
+  const maker = { burn: burnEffect, shine: shineEffect, poof: poofEffect, crash: crashEffect }[kind];
   const nk = { x: cur.x, y: H - tPos, w: cur.w, fullH: cur.fullH };
   effect = maker(dur, snapshot(v));
   effect.nokko = nk; effect.t0 = performance.now();
   effect.kind = kind;
-  if (kind === 'shatter') playSound('poof', EFFECTS.poof.dur / settings.speed, dur * SHATTER_BREAK);   // 割れる瞬間に「ボンっ」
+  if (kind === 'crash') playSound('crash', dur, dur * CRASH_BREAK);   // 割れる瞬間に「ドカン・ガシャーン」
   else playSound(kind, dur, kind === 'poof' ? dur * 0.1 : 0);
   sendState();
 }
@@ -766,9 +765,9 @@ function clipRect(poly, R) {
   return out;
 }
 
-/* 💥 ガラス割れ（強制タイマー用）：ヒビが走って、ポンッと割れて、かけらが崩れ落ちる */
-const SHATTER_BREAK = 0.14;              // 割れる瞬間（エフェクトの長さに対する割合）
-function shatterEffect(dur, snap) {
+/* 💥 クラッシュ（強制タイマー用）：ヒビが走って、割れて、かけらが崩れ落ちる */
+const CRASH_BREAK = 0.14;              // 割れる瞬間（エフェクトの長さに対する割合）
+function crashEffect(dur, snap) {
   const R = { ...rect };
   const t0 = performance.now();
   const S = R.w / 560;
@@ -815,9 +814,9 @@ function shatterEffect(dur, snap) {
     draw(now) {
       const k = Math.min(1, (now - t0) / 1000 / dur);
       const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
-      if (k < SHATTER_BREAK) {
+      if (k < CRASH_BREAK) {
         // ヒビが走る（少し震える）
-        const q = k / SHATTER_BREAK;
+        const q = k / CRASH_BREAK;
         const sh = 3 * U() * q;
         ctx.save(); ctx.translate(rand(-sh, sh), rand(-sh, sh));
         drawCard(R.x, R.y, R.w, R.h, snap);
@@ -849,7 +848,7 @@ function shatterEffect(dur, snap) {
               max: rand(0.5, 1.0), size: rand(5, 10) * S, hue: 200, light: 94, rot: rand(0, 1), vr: rand(-4, 4) });
           }
         }
-        const tk = (k - SHATTER_BREAK) * dur;           // 割れてからの秒数
+        const tk = (k - CRASH_BREAK) * dur;           // 割れてからの秒数
         const fade = 1 - smooth(k, 0.7, 1);
         for (const p of pieces) {
           if (tk > p.delay) {
@@ -872,78 +871,6 @@ function shatterEffect(dur, snap) {
       if (k >= 1) this.done = true;
     }
   };
-}
-
-/* ---------- 強制タイマーの丸い時計 ----------
- * ドックから {on, endAt(ミリ秒・Date.now()基準), total(秒)} が届く。
- * 残り4・3・2秒で膨らみ、1秒で赤く大きく膨らみ、0でポンと消える（マロのエフェクトはドックから届く） */
-let timer = null;                 // {endAt, total, popped}
-function setTimer(m) {
-  if (!m.on) { timer = null; return; }
-  if (timer && timer.endAt === m.endAt) return;
-  timer = { endAt: m.endAt, total: Math.max(1, m.total || 1), popped: false };
-}
-function clockPos(r) { return { x: W - r * 1.7 - 18 * U(), y: r * 1.7 + 18 * U() }; }   // 画面の右上
-function drawClock(now) {
-  if (!timer) return;
-  const u = U(), R0 = 54 * u;
-  const rem = (timer.endAt - Date.now()) / 1000;
-  const c = clockPos(R0);
-  if (rem <= 0) {
-    if (!timer.popped) {                                 // 0：ポンと消える
-      timer.popped = true;
-      for (let i = 0; i < 14; i++) {
-        const a = rand(0, Math.PI * 2), sp = rand(80, 220) * u;
-        addP({ type: 'puff', x: c.x, y: c.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, drag: 3, max: rand(0.4, 0.7), size: rand(16, 30) * u, grow: 2 });
-      }
-      for (let i = 0; i < 8; i++) {
-        const a = i / 8 * Math.PI * 2, sp = 520 * u;
-        addP({ type: 'streak', x: c.x, y: c.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, drag: 6, max: 0.25, size: 14 * u });
-      }
-    }
-    return;
-  }
-  if (!cur || effect) return;                            // マロが出ていないとき・エフェクト中は出さない
-  const red = rem <= 1;
-  let sc = 1;
-  for (const n of [4, 3, 2]) {                           // 4・3・2 のタイミングで膨らむ
-    if (rem <= n && rem > n - 0.4) sc = 1 + 0.28 * Math.sin((n - rem) / 0.4 * Math.PI);
-  }
-  if (red) sc = 1.25 + 0.3 * Math.sin(Math.min(1, (1 - rem) / 0.25) * Math.PI / 2) + 0.04 * Math.sin(now / 45);   // 1：赤く膨らむ
-  const r = R0 * sc;
-  const frac = Math.max(0, Math.min(1, rem / timer.total));
-  const main = red ? '#ff2b2b' : '#ff8a1f', deep = red ? '#b30000' : '#d55f00';
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 10 * u; ctx.shadowOffsetY = 4 * u;
-  ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.fillStyle = red ? '#ffe3e3' : '#fff'; ctx.fill();
-  ctx.shadowColor = 'transparent';
-  // 残り時間の扇形
-  ctx.beginPath(); ctx.moveTo(c.x, c.y);
-  ctx.arc(c.x, c.y, r * 0.84, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
-  ctx.closePath(); ctx.fillStyle = red ? 'rgba(255,60,60,0.45)' : 'rgba(255,160,70,0.45)'; ctx.fill();
-  // 縁と目盛り
-  ctx.lineWidth = 7 * u * sc; ctx.strokeStyle = main;
-  ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.stroke();
-  ctx.lineWidth = 2.5 * u * sc; ctx.strokeStyle = deep; ctx.lineCap = 'round';
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2;
-    ctx.beginPath(); ctx.moveTo(c.x + Math.cos(a) * r * 0.86, c.y + Math.sin(a) * r * 0.86);
-    ctx.lineTo(c.x + Math.cos(a) * r * (i % 3 ? 0.8 : 0.74), c.y + Math.sin(a) * r * (i % 3 ? 0.8 : 0.74)); ctx.stroke();
-  }
-  // 針（残りの位置）
-  const ha = -Math.PI / 2 + Math.PI * 2 * frac;
-  ctx.lineWidth = 3.5 * u * sc; ctx.strokeStyle = deep;
-  ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(c.x + Math.cos(ha) * r * 0.7, c.y + Math.sin(ha) * r * 0.7); ctx.stroke();
-  // 数字
-  const secs = Math.ceil(rem);
-  const txt = secs >= 60 ? Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0') : String(secs);
-  const fs = r * (txt.length <= 2 ? 0.78 : txt.length === 4 ? 0.52 : 0.44);
-  ctx.font = `900 ${fs}px 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', 'Meiryo', system-ui, sans-serif`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.lineWidth = fs * 0.22; ctx.strokeStyle = '#fff'; ctx.lineJoin = 'round';
-  ctx.strokeText(txt, c.x, c.y + fs * 0.04);
-  ctx.fillStyle = main; ctx.fillText(txt, c.x, c.y + fs * 0.04);
-  ctx.restore();
 }
 
 /* ---------- メインループ ---------- */
@@ -1003,7 +930,6 @@ function frame(now) {
     }
   }
   if (!effect) sendPos();
-  drawClock(now);
   updateParticles(dt);
   drawParticles();
   ctx.restore();
