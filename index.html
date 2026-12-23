@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<!--
+  Copyright (c) 2026 moo6gg. All Rights Reserved.
+  Special thanks Sinonocco.
+  Free for personal and commercial use.
+  Unauthorized redistribution and resale are prohibited,
+  except as permitted by the GitHub Terms of Service.
+  Provided "AS IS" without warranty.
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>マロのっこ かんたん導入</title>
+<meta name="description" content="マシュマロをOBSに表示して、エフェクトと効果音で消せる「マロのっこ」の導入ページ。インストールはいりません。">
+<style>
+  /* シリーズの別ツールで使うときは、この色だけ差し替える */
+  :root {
+    --bg: #fff4f7; --card: #ffffff; --line: #f3cfdb; --text: #40293a; --sub: #7b6072;
+    --accent: #ff8fb7; --accentSoft: #ffe3ec; --accentText: #a82a5f;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.75 system-ui, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 20px 56px; }
+  h1, h2, h3, p, ol { margin: 0; }
+  h1, h2, h3 { line-height: 1.4; text-wrap: balance; }
+  a { color: var(--accentText); }
+  button { font: inherit; cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--accentText); outline-offset: 2px; }
+
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 28px; }
+  header img { width: 88px; height: 88px; flex: none; }
+  h1 { font-size: 30px; }
+  .nb { display: inline-block; }
+  header p { color: var(--sub); }
+
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 24px; margin-bottom: 20px; }
+  .step h2 { font-size: 21px; display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .num { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; font-size: 19px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: center; }
+  .cols ol { padding-left: 1.5em; }
+  .cols li + li { margin-top: 6px; }
+  .cols p + p { margin-top: 10px; }
+  .note { color: var(--sub); font-size: 14px; margin-top: 12px; }
+
+  /* OBSへドラッグするカード（中身は普通のリンク） */
+  .drag { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 18px; margin-bottom: 16px; background: var(--accentSoft); border: 3px dashed var(--accent); border-radius: 16px; color: var(--text); text-decoration: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+  .drag:hover { background: #ffd5e3; }
+  .drag:active { cursor: grabbing; }
+  .drag img { width: 52px; height: 52px; pointer-events: none; }
+  .drag .em { font-size: 34px; line-height: 1.3; width: 52px; text-align: center; }
+  .drag b { display: block; font-size: 18px; line-height: 1.4; }
+  .drag small { font-size: 14px; color: var(--sub); }
+
+  .copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; margin-bottom: 14px; }
+  .copy label { grid-column: 1 / 3; font-size: 14px; font-weight: 700; }
+  .copy input { font: 14px/1.4 ui-monospace, Consolas, monospace; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
+  .copy button { min-width: 104px; padding: 8px 14px; border: 0; border-radius: 10px; background: var(--accent); color: var(--text); font-weight: 700; }
+  .copy button:hover { background: #ffa5c5; }
+
+  /* OBSの画面の図 */
+  .obs { background: #1f2029; color: #e9e9f1; border-radius: 12px; overflow: hidden; font-size: 13px; line-height: 1.5; }
+  .obs .bar { background: #2f313f; padding: 5px 12px; }
+  .screen { position: relative; margin: 14px auto; width: 78%; aspect-ratio: 16 / 9; background: #000; outline: 2px dashed var(--accent); outline-offset: 3px; display: grid; place-items: center; color: #c9cad6; }
+  .ghost { position: absolute; left: 50%; top: 50%; padding: 4px 12px; border-radius: 8px; background: var(--accentSoft); border: 2px solid var(--accent); color: #40293a; font-weight: 700; white-space: nowrap; animation: drop 3.6s ease-in-out infinite; }
+  @keyframes drop { 0% { transform: translate(-190%, 60%); opacity: 0; } 15% { opacity: 1; } 60%, 85% { transform: translate(-50%, 40%); opacity: 1; } 100% { transform: translate(-50%, 40%); opacity: 0; } }
+  .panes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; padding: 0 8px 8px; }
+  .panes span { background: #2a2b37; border-radius: 4px; padding: 4px 8px 14px; color: #b6b8c9; }
+  .dlg { padding: 12px; }
+  .dlg table { width: 100%; border-collapse: collapse; table-layout: fixed; background: #15161d; }
+  .dlg th, .dlg td { border: 1px solid #3b3d4d; padding: 5px 8px; text-align: left; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dlg th { background: #2a2b37; color: #b6b8c9; }
+  .dlg th:first-child { width: 34%; }
+  .dlg td { box-shadow: inset 0 0 0 2px var(--accent); }
+  .dlg .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .dlg .btns span { background: #3a3c4c; border-radius: 5px; padding: 3px 16px; }
+  .dlg .btns .hit { box-shadow: 0 0 0 2px var(--accent); }
+  .dock { padding: 12px; display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 700; }
+  .lamp { width: 13px; height: 13px; border-radius: 50%; background: #4fd18b; box-shadow: 0 0 8px #4fd18b; }
+
+  .more { margin-top: 36px; }
+  .more > h2 { font-size: 20px; margin-bottom: 12px; }
+  details { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 10px; }
+  summary { cursor: pointer; font-weight: 700; padding: 12px 18px; }
+  details > div { padding: 0 18px 16px; }
+  details p + p, details .drag, details .copy { margin-top: 12px; }
+  footer { margin-top: 32px; font-size: 14px; color: var(--sub); }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: 90%; background: #40293a; color: #fff; padding: 10px 20px; border-radius: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  #phone { background: #fff3c9; border: 1px solid #e5c65a; border-radius: 14px; padding: 12px 18px; margin-bottom: 20px; }
+
+  @media (max-width: 720px) {
+    .cols { grid-template-columns: minmax(0, 1fr); }
+    .step { padding: 20px 16px; }
+    header img { width: 64px; height: 64px; }
+    h1 { font-size: 24px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .ghost { animation: none; transform: translate(-50%, 40%); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img class="nokko" alt="">
+    <div>
+      <h1>マロのっこ <span class="nb">かんたん導入</span></h1>
+      <p>マシュマロをOBSに出して、🔥燃やす・✨ひかりマロ・💨ボンで消せます。インストールはいりません。</p>
+    </div>
+  </header>
+
+  <p id="phone" hidden>このページは、OBSが入っているパソコンのブラウザで開いてください。</p>
+
+  <section class="step">
+    <h2><span class="num">1</span>配信画面をOBSに入れる</h2>
+    <div class="cols">
+      <div>
+        <a class="drag" data-page="overlay.html" data-name="マロのっこ 配信画面" data-width="960" href="overlay.html">
+          <img class="nokko" alt=""><span><b>マロのっこ 配信画面</b><small>つかんで、OBSの画面へドラッグ</small></span>
+        </a>
+        <ol>
+          <li>OBSで、マシュマロを出したいシーンを開きます。</li>
+          <li>上のカードを、OBSのまん中の映像の上で離します。</li>
+          <li>確認が出たら「はい」を押します。</li>
+        </ol>
+        <p class="note">幅960、高さはOBSの画面と同じ大きさで入ります。置いたあとに、好きな場所へ動かせます。</p>
+      </div>
+      <div class="obs" role="img" aria-label="カードをOBSのまん中の映像の上で離す図">
+        <div class="bar">OBS Studio</div>
+        <div class="screen">ここで離す<span class="ghost">マロのっこ</span></div>
+        <div class="panes"><span>シーン</span><span>ソース</span><span>音声ミキサー</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="step">
+    <h2><span class="num">2</span>操作ドックをOBSに入れる</h2>
+    <div class="cols">
+      <div>
+        <div class="copy"><label for="dockName">ドック名</label><input id="dockName" readonly value="マロのっこ"><button type="button" data-copy="dockName">コピー</button></div>
+        <div class="copy"><label for="dockUrl">URL</label><input id="dockUrl" readonly><button type="button" data-copy="dockUrl">コピー</button></div>
+        <ol>
+          <li>OBSの上のメニューで「ドック」→「カスタムブラウザドック…」を開きます。</li>
+          <li>空いている行に、ドック名とURLを貼ります。</li>
+          <li>「適用」を押してから「閉じる」を押します。</li>
+        </ol>
+        <p class="note">ドックは別の窓で開きます。上の帯をつかんでOBSの端に寄せると、はめ込めます。</p>
+      </div>
+      <div class="obs" role="img" aria-label="カスタムブラウザドックの画面にドック名とURLを貼り、適用を押す図">
+        <div class="bar">カスタムブラウザドック</div>
+        <div class="dlg">
+          <table><tr><th>ドック名</th><th>URL</th></tr><tr><td>マロのっこ</td><td id="figUrl"></td></tr></table>
+          <div class="btns"><span class="hit">適用</span><span>閉じる</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="step">
+    <h2><span class="num">3</span>ランプが緑なら準備完了</h2>
+    <div class="cols">
+      <div>
+        <p>ドックの左上のランプが緑になれば、配信画面とつながっています。</p>
+        <p>「＋画像」か「＋フォルダ」でマシュマロの画像を追加し、「配信に表示」を押してみてください。</p>
+      </div>
+      <div class="obs" role="img" aria-label="ドックの左上のランプが緑になっている図">
+        <div class="dock"><span class="lamp"></span>マロのっこ</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="more">
+    <h2>必要な人だけ</h2>
+    <details>
+      <summary>効果音の音量をOBSで調整する</summary>
+      <div>
+        <p>ソースの「マロのっこ 配信画面」をダブルクリックし、「OBSで音声を制御する」にチェックを入れます。音声ミキサーに効果音が出て、音量を変えられます。</p>
+        <p>自分にも聞こえるようにするには、「オーディオの詳細プロパティ」で、このソースの「音声モニタリング」を「モニターと出力」にします。</p>
+      </div>
+    </details>
+    <details>
+      <summary>読んだマロの数を配信に出す（ノックカウンター）</summary>
+      <div>
+        <p>「〇個済」と数を出すカウンターです。手順1と同じように、カードをOBSへドラッグします。数や目標は、ドックの「🎪 マロ企画配信」で操作します。</p>
+        <a class="drag" data-page="counter.html" data-name="マロのっこ カウンター" data-width="800" data-height="400" href="counter.html">
+          <span class="em">🎪</span><span><b>マロのっこ カウンター</b><small>つかんで、OBSの画面へドラッグ</small></span>
+        </a>
+      </div>
+    </details>
+
+    <h2 style="margin-top:28px">困ったとき</h2>
+    <details>
+      <summary>ドラッグしてもOBSに入らない</summary>
+      <div>
+        <p>OBSを「管理者として実行」していると、ドラッグでは入りません。OBSを普通に開き直すか、次の方法で追加してください。</p>
+        <p>OBSのソースの「＋」→「ブラウザ」で、下のURLを貼ります。幅は960、高さはOBSのキャンバスと同じ（例 1080）にします。「ローカルファイル」のチェックは外したままにします。</p>
+        <div class="copy"><label for="overlayUrl">配信画面のURL</label><input id="overlayUrl" readonly><button type="button" data-copy="overlayUrl">コピー</button></div>
+      </div>
+    </details>
+    <details>
+      <summary>ランプが赤いまま</summary>
+      <div>
+        <p>配信画面を入れたシーンを開いているか、ソースの目のマークが表示になっているかを確認してください。</p>
+        <p>配信画面とドックは、同じサイトのURLでないとつながりません。前に別のURLで登録したものがあれば、どちらもこのページのURLにそろえてください。</p>
+      </div>
+    </details>
+    <details>
+      <summary>すでにマロのっこを使っている</summary>
+      <div><p>そのまま使えるので、入れ直す必要はありません。登録した画像や設定はURLごとに保存されるため、別のURLに変えると画像の登録もやり直しになります。</p></div>
+    </details>
+  </section>
+
+  <footer>
+    <p><a href="https://github.com/sinonocco/maronocco/blob/main/%E4%BD%BF%E3%81%84%E6%96%B9.md">くわしい使い方</a></p>
+    <p>© 2026 moo6gg　Special thanks しののっこの皆さん</p>
+  </footer>
+</main>
+<div id="toast" role="status"></div>
+
+<script src="common.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+maroApplyIcon();
+
+// 配信画面とドックは同じ場所のURLでないとつながらないので、このページと同じ場所のURLを案内する。
+// パソコンのファイルとして開いたときは、公開中のURLを使う。
+const BASE = location.protocol.startsWith('http') ? location.href : 'https://maronocco.sinonocco.workers.dev/';
+const pageUrl = page => new URL(page, BASE).href;
+
+$('dockUrl').value = $('figUrl').textContent = pageUrl('dock.html');
+$('overlayUrl').value = pageUrl('overlay.html');
+$('phone').hidden = !matchMedia('(hover: none) and (pointer: coarse)').matches;
+
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2600);
+}
+
+// OBSは、落とされたURLの layer-○○ をソースの名前と大きさに使い、URLからは取り除く。
+// 書かなかった大きさは、OBSのキャンバスと同じになる。
+document.querySelectorAll('.drag').forEach(card => {
+  const { page, name, width, height } = card.dataset;
+  const q = ['layer-name=' + encodeURIComponent(name)];
+  if (width) q.push('layer-width=' + width);
+  if (height) q.push('layer-height=' + height);
+  card.href = pageUrl(page) + '?' + q.join('&');
+  card.addEventListener('dragstart', e => {
+    e.dataTransfer.effectAllowed = 'copyLink';
+    e.dataTransfer.setData('text/uri-list', card.href);
+    e.dataTransfer.setDragImage(card, 40, 40);
+  });
+  card.addEventListener('click', e => {
+    e.preventDefault();
+    toast('クリックではなく、つかんだままOBSまで運んでください');
+  });
+});
+
+document.querySelectorAll('[data-copy]').forEach(btn => btn.addEventListener('click', async () => {
+  const input = $(btn.dataset.copy);
+  let ok = true;
+  try { await navigator.clipboard.writeText(input.value); }
+  catch { input.select(); ok = document.execCommand('copy'); }
+  toast(ok ? 'コピーしました' : 'コピーできませんでした。文字を選んでコピーしてください');
+}));
+</script>
+</body>
+</html>
