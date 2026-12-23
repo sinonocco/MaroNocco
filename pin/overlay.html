@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<!--
+  Copyright (c) 2026 moo6gg. All Rights Reserved.
+  Special thanks Sinonocco.
+  Free for personal and commercial use.
+  Unauthorized redistribution and resale are prohibited,
+  except as permitted by the GitHub Terms of Service.
+  Provided "AS IS" without warranty.
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>コメピン 配信画面</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  #stage { position: fixed; inset: 0; padding: 3vmin; box-sizing: border-box; display: flex; }
+  #stage[data-pos^=top] { align-items: flex-start; }
+  #stage[data-pos^=bottom] { align-items: flex-end; }
+  #stage[data-pos$=left] { justify-content: flex-start; }
+  #stage[data-pos$=center] { justify-content: center; }
+  #stage[data-pos$=right] { justify-content: flex-end; }
+
+  #card {
+    --bg: #1b1c26ee; --fg: #fff; --name: #ffd76a; --edge: #ffd76a;
+    position: relative; box-sizing: border-box; max-width: var(--w); padding: .7em .95em .75em; border-radius: .7em;
+    background: var(--bg); color: var(--fg); border: .1em solid var(--edge); box-shadow: 0 .2em .8em #0007;
+    font: 700 var(--fs)/1.4 "Hiragino Maru Gothic ProN", "BIZ UDPGothic", "Yu Gothic UI", Meiryo, sans-serif;
+    opacity: 0; visibility: hidden;
+  }
+  #card[data-theme=light] { --bg: #fffffff2; --fg: #22232e; --name: #b4560b; --edge: #f2a33a; }
+  #card[data-theme=pink]  { --bg: #fff0f6f5; --fg: #4a2135; --name: #c92f70; --edge: #ff8fb7; }
+  #card.on { opacity: 1; visibility: visible; animation: in .5s cubic-bezier(.2, 1.5, .4, 1); }
+  #card.out { visibility: visible; animation: out .25s ease-in forwards; }
+  @keyframes in { from { opacity: 0; transform: translateY(var(--from)) scale(.85); } }
+  @keyframes out { from { opacity: 1; } to { opacity: 0; transform: scale(.92); } }
+
+  #head { display: flex; align-items: center; gap: .45em; font-size: .72em; color: var(--name); margin-bottom: .2em; }
+  #head svg { width: 1.15em; height: 1.15em; flex: none; fill: currentColor; }
+  #icon { width: 1.7em; height: 1.7em; border-radius: 50%; flex: none; object-fit: cover; }
+  #name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #amount { flex: none; padding: 0 .5em; border-radius: 1em; background: var(--name); color: #fff; }
+  #card[data-theme=dark] #amount { color: #1b1c26; }
+  #body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #body .emoji { height: 1.35em; width: auto; vertical-align: -.3em; margin: 0 .05em; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="card">
+  <div id="head">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3v2l-1 1v5l3 3v2h-5v6l-1 1-1-1v-6H6v-2l3-3V6L8 5V3z"/></svg>
+    <img id="icon" alt="" referrerpolicy="no-referrer" hidden><span id="name"></span><span id="amount" hidden></span>
+  </div>
+  <div id="body"></div>
+</div></div>
+<script>document.write('<script src="common.js?t=' + Date.now() + '"><\/script>');</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const ch = new BroadcastChannel(PIN.CH);
+const card = $('card');
+let cur = null, settings = { ...PIN_DEFAULTS }, swap = 0;
+
+$('icon').onerror = () => { $('icon').hidden = true; };
+
+function applySettings(s) {
+  settings = { ...PIN_DEFAULTS, ...s };
+  $('stage').dataset.pos = settings.pos;
+  card.dataset.theme = settings.theme;
+  card.style.setProperty('--fs', settings.size + 'vmin');
+  card.style.setProperty('--w', settings.width + 'vw');
+  card.style.setProperty('--from', settings.pos.startsWith('top') ? '-1.5em' : '1.5em');
+  if (cur) fillHead();
+}
+function fillHead() {
+  $('name').textContent = settings.showName && cur.name ? cur.name : '固定コメント';
+  const icon = settings.showIcon && settings.showName ? pinImgUrl(cur.icon) : '';
+  $('icon').hidden = !icon;
+  if (icon && $('icon').src !== icon) $('icon').src = icon;
+  $('amount').hidden = !cur.amount;
+  $('amount').textContent = cur.amount || '';
+}
+function enter(c) {
+  cur = c;
+  fillHead();
+  pinRender($('body'), c.parts);
+  card.classList.remove('out');
+  card.classList.add('on');
+}
+/** 今の表示をドックの状態に合わせる。同じコメントなら何もしない（アニメをやり直さない） */
+function show(c) {
+  if ((c && c.key) === (cur && cur.key)) return;
+  clearTimeout(swap);
+  const wasOn = card.classList.contains('on') || card.classList.contains('out');
+  card.classList.remove('on');
+  cur = c;
+  if (wasOn) card.classList.add('out');
+  if (!wasOn) { if (c) enter(c); return; }
+  swap = setTimeout(() => { card.classList.remove('out'); if (c) enter(c); }, 250);
+}
+
+ch.onmessage = e => {
+  const m = e.data || {};
+  if (m.type !== 'state') return;
+  applySettings(m.settings);
+  show(m.live);
+  ch.postMessage({ type: 'here' });
+};
+applySettings({});
+ch.postMessage({ type: 'hello' });     // ドックに今の状態を聞く（シーン切り替えで読み込み直されたときの復帰）
+</script>
+</body>
+</html>

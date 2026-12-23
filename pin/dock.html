@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<!--
+  Copyright (c) 2026 moo6gg. All Rights Reserved.
+  Special thanks Sinonocco.
+  Free for personal and commercial use.
+  Unauthorized redistribution and resale are prohibited,
+  except as permitted by the GitHub Terms of Service.
+  Provided "AS IS" without warranty.
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>コメピン 操作ドック</title>
+<style>
+  :root { --bg: #1f2029; --panel: #2a2b37; --line: #3b3d4d; --text: #e9e9f1; --sub: #a3a5b8; --accent: #ffd76a; --ok: #4fd18b; --ng: #ff3b4f; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; padding: 6px 8px 8px; min-width: 240px; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  button, select, input { font: inherit; color: inherit; }
+  button { background: #3a3c4c; border: 1px solid #4a4c60; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #474a5e; }
+  button:disabled { opacity: .4; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  h1 { font-size: 14px; margin: 0; }
+  h1 small, .note { color: var(--sub); font-size: 11px; font-weight: 400; }
+  .note { margin: 6px 0 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #ff5d6c; }
+  .dot.on { background: var(--ok); }
+  .card, details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin-bottom: 8px; }
+  summary { cursor: pointer; font-weight: 700; font-size: 12px; }
+  #warn { background: #4a3d12; border-color: #c9a227; color: #ffe9a3; font-size: 12px; }
+  #warn div { display: flex; gap: 4px; margin: 5px 0; }
+  .in { background: #15161d; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; width: 100%; min-width: 0; }
+  #warn button { white-space: nowrap; padding: 3px 8px; }
+
+  #live { border: 2px solid var(--line); }
+  #live.on { border-color: var(--ng); }
+  #liveHead { display: flex; align-items: center; font-size: 12px; font-weight: 700; color: var(--sub); }
+  #live.on #liveHead { color: #ff8b97; }
+  #liveHead button { margin-left: auto; }
+  .who { color: var(--accent); font-size: 11px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .emoji { height: 1.4em; vertical-align: -.3em; }
+
+  label.f { display: block; font-size: 11px; color: var(--sub); margin-bottom: 6px; }
+  #dBody { min-height: 58px; max-height: 160px; overflow-y: auto; color: var(--text); font-size: 13px; }
+  #dBody:empty::before { content: attr(data-ph); color: var(--sub); }
+  .row { display: flex; gap: 6px; }
+  #btnPin { flex: 1; font-weight: 700; background: #8a6a12; border-color: #b98f1e; }
+  #btnPin:hover:not(:disabled) { background: #a07c18; }
+  .check { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 7px; cursor: pointer; }
+  .field { display: grid; grid-template-columns: 84px 1fr 44px; align-items: center; gap: 6px; margin-top: 7px; font-size: 12px; }
+  .field select { grid-column: 2 / 4; background: #3a3c4c; border: 1px solid #4a4c60; border-radius: 6px; padding: 3px; }
+  .field input { width: 100%; accent-color: var(--accent); }
+  .field output { text-align: right; color: var(--sub); font-size: 11px; }
+
+  #hist { margin-top: 4px; max-height: 260px; overflow-y: auto; }
+  .h { display: flex; gap: 6px; align-items: center; border-top: 1px solid var(--line); padding: 6px 0; }
+  .h > div { flex: 1; min-width: 0; font-size: 12px; }
+  .h button { padding: 3px 8px; font-size: 11px; flex: none; }
+  #toast { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: 90%; background: #000d; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  body.drag { outline: 3px dashed var(--accent); outline-offset: -4px; }
+</style>
+</head>
+<body>
+<header><span id="dot" class="dot" title="配信画面との接続"></span><h1>📌 コメピン <small id="ver"></small></h1></header>
+
+<div id="warn" class="card" hidden>
+  ⚠ 配信画面用のURLをOBSのシーンに追加してください。
+  <div><input id="url" class="in" readonly><button id="btnCopy">URLをコピー</button></div>
+  ソースの「＋」→「ブラウザ」に貼ります（幅と高さはOBSのキャンバスと同じ、例 1920×1080）
+</div>
+
+<div id="live" class="card">
+  <div id="liveHead"><span id="liveTitle"></span><button id="btnOff">固定を外す</button></div>
+  <div id="liveIn" hidden><div class="who" id="liveWho"></div><div class="msg" id="liveMsg"></div></div>
+</div>
+
+<div class="card">
+  <label class="f">名前<input id="dName" class="in" style="color:var(--text)" autocomplete="off"></label>
+  <div class="f" style="font-size:11px;color:var(--sub)">コメント</div>
+  <div id="dBody" class="in msg" contenteditable="true" role="textbox" aria-label="コメント" data-ph="チャット欄でコメントを選んで Ctrl+C、ここをクリックして Ctrl+V"></div>
+  <div class="row" style="margin-top:6px"><button id="btnPin">📌 配信画面に固定（Enter）</button><button id="btnClear">消す</button></div>
+  <label class="check"><input type="checkbox" id="instant"> 貼り付けたらすぐ固定する</label>
+</div>
+
+<details open>
+  <summary>固定したコメント <span id="hCount"></span></summary>
+  <div id="hist"></div>
+  <button id="btnHClear" style="margin-top:6px;font-size:11px">履歴をすべて消す</button>
+</details>
+
+<details id="dSet">
+  <summary>表示の設定</summary>
+  <div class="field"><span>場所</span><select id="pos">
+    <option value="top-left">左上</option><option value="top-center">上</option><option value="top-right">右上</option>
+    <option value="bottom-left">左下</option><option value="bottom-center">下</option><option value="bottom-right">右下</option></select></div>
+  <div class="field"><span>色</span><select id="theme"><option value="dark">黒</option><option value="light">白</option><option value="pink">ピンク</option></select></div>
+  <div class="field"><span>文字の大きさ</span><input type="range" id="size" min="2" max="9" step="0.5"><output id="sizeV"></output></div>
+  <div class="field"><span>幅の上限</span><input type="range" id="width" min="20" max="94" step="1"><output id="widthV"></output></div>
+  <div class="field"><span>消えるまで</span><select id="hideSec"><option value="0">外すまで出したまま</option><option value="15">15秒</option><option value="30">30秒</option><option value="60">1分</option><option value="180">3分</option><option value="300">5分</option></select></div>
+  <label class="check"><input type="checkbox" id="showName"> 名前を出す</label>
+  <label class="check"><input type="checkbox" id="showIcon"> アイコンを出す（コピーに含まれるとき）</label>
+</details>
+<p class="note">コメントと設定はOBSの中にだけ保存され、どこにも送信しません。</p>
+<div id="toast" role="status"></div>
+
+<script>document.write('<script src="common.js?t=' + Date.now() + '"><\/script>');</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const ch = new BroadcastChannel(PIN.CH);
+const settings = { ...PIN_DEFAULTS, ...pinLoad(localStorage, PIN.SETTINGS_KEY, {}) };
+let history_ = pinLoad(localStorage, PIN.HISTORY_KEY, []);
+// 今の固定は sessionStorage に置く。ドックの再読み込みでは残り、OBSを開き直したら前回の固定は出ない
+let live = pinLoad(sessionStorage, PIN.LIVE_KEY, null);
+let extra = { icon: '', amount: '' };       // 入力欄に出さない情報（アイコンと金額）
+let lastSeen = 0, hideTimer = 0, toastTimer = 0;
+const started = Date.now();
+
+function toast(t) {
+  $('toast').textContent = t; $('toast').classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2500);
+}
+const send = () => ch.postMessage({ type: 'state', live, settings });
+
+/* ---------------- 固定する・外す ---------------- */
+function setLive(c) {
+  live = c && { ...c, key: Date.now() + '-' + Math.random(), at: Date.now() };
+  pinSave(sessionStorage, PIN.LIVE_KEY, live);
+  armHide(); send(); drawLive();
+}
+function armHide() {
+  clearTimeout(hideTimer);
+  if (live && settings.hideSec) hideTimer = setTimeout(() => setLive(null), Math.max(0, live.at + settings.hideSec * 1000 - Date.now()));
+}
+function pinDraft() {
+  const parts = pinParts($('dBody'));
+  if (!parts.length) return toast('コメントを貼り付けてください');
+  const c = { name: $('dName').value.trim(), ...extra, parts };
+  setLive(c);
+  const same = h => h.name === c.name && pinText(h.parts) === pinText(c.parts);
+  history_ = [c, ...history_.filter(h => !same(h))].slice(0, PIN.HISTORY_MAX);
+  saveHistory();
+  clearDraft();
+}
+function clearDraft() {
+  $('dName').value = ''; $('dBody').replaceChildren(); extra = { icon: '', amount: '' };
+}
+function drawLive() {
+  $('live').classList.toggle('on', !!live);
+  $('liveTitle').textContent = live ? '● 配信画面に固定中' : '固定中のコメントはありません';
+  $('btnOff').hidden = $('liveIn').hidden = !live;
+  if (live) { $('liveWho').textContent = live.name; pinRender($('liveMsg'), live.parts); }
+}
+
+/* ---------------- 履歴 ---------------- */
+function saveHistory() { pinSave(localStorage, PIN.HISTORY_KEY, history_); drawHistory(); }
+function drawHistory() {
+  $('hCount').textContent = history_.length ? `(${history_.length})` : '';
+  $('btnHClear').hidden = !history_.length;
+  $('hist').replaceChildren(...history_.map(h => {
+    const row = document.createElement('div'); row.className = 'h';
+    const box = document.createElement('div'), who = document.createElement('div'), msg = document.createElement('div');
+    who.className = 'who'; who.textContent = h.name; msg.className = 'msg'; pinRender(msg, h.parts);
+    box.append(who, msg);
+    const again = document.createElement('button'); again.textContent = 'もう一度'; again.onclick = () => setLive(h);
+    const del = document.createElement('button'); del.textContent = '×'; del.title = '履歴から消す';
+    del.onclick = () => { history_ = history_.filter(x => x !== h); saveHistory(); };
+    row.append(box, again, del);
+    return row;
+  }));
+  if (!history_.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = '固定したコメントがここに残り、もう一度出せます。'; $('hist').append(p); }
+}
+
+/* ---------------- 貼り付け・ドロップ ---------------- */
+function take(data) {
+  const c = pinParse(data.getData('text/html'), data.getData('text/plain'));
+  if (!c || (!c.name && !c.parts.length)) return toast('文字が見つかりませんでした');
+  // 名前だけ・本文だけのコピーなら、もう片方の入力は残す
+  if (c.name && c.parts.length) clearDraft();
+  if (c.name) { $('dName').value = c.name; extra = { icon: c.icon, amount: c.amount }; }
+  if (c.parts.length) pinRender($('dBody'), c.parts);
+  if (c.many) toast('複数選ばれていたので、最初の1件を取り込みました');
+  if (settings.instant && c.parts.length) pinDraft();
+  else $('btnPin').focus();                 // そのまま Enter で固定できる
+}
+document.addEventListener('paste', e => {
+  if (e.target === $('dName')) return;      // 名前欄はふつうの貼り付け
+  e.preventDefault(); take(e.clipboardData);
+});
+document.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drag'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drag'); });
+document.addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drag'); take(e.dataTransfer); });
+
+for (const id of ['dName', 'dBody']) $(id).addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); pinDraft(); }
+});
+$('btnPin').onclick = pinDraft;
+$('btnClear').onclick = clearDraft;
+$('btnOff').onclick = () => setLive(null);
+$('btnHClear').onclick = () => {
+  const b = $('btnHClear');
+  if (!b.dataset.sure) {                    // 間違えて消さないよう2回押す
+    b.dataset.sure = '1'; b.textContent = 'もう一度押すと消えます';
+    setTimeout(() => { delete b.dataset.sure; b.textContent = '履歴をすべて消す'; }, 3000);
+    return;
+  }
+  history_ = []; saveHistory();
+};
+
+/* ---------------- 設定 ---------------- */
+function drawSettings() { $('sizeV').textContent = settings.size; $('widthV').textContent = settings.width + '%'; }
+for (const id of ['pos', 'theme', 'size', 'width', 'hideSec', 'showName', 'showIcon', 'instant']) {
+  const el = $(id), box = el.type === 'checkbox';
+  if (box) el.checked = settings[id]; else el.value = settings[id];
+  el.addEventListener('input', () => {
+    settings[id] = box ? el.checked : typeof PIN_DEFAULTS[id] === 'number' ? Number(el.value) : el.value;
+    pinSave(localStorage, PIN.SETTINGS_KEY, settings);
+    if (id === 'hideSec') armHide();
+    drawSettings(); send();
+  });
+}
+
+/* ---------------- 配信画面とのつながり ---------------- */
+ch.onmessage = e => {
+  const t = (e.data || {}).type;
+  if (t === 'hello') send();
+  if (t === 'hello' || t === 'here') { lastSeen = Date.now(); drawConn(); }
+};
+function drawConn() {
+  const on = Date.now() - lastSeen < 5000;
+  $('dot').classList.toggle('on', on);
+  $('warn').hidden = on || Date.now() - started < 3000;
+}
+setInterval(() => { send(); drawConn(); }, 2000);
+
+$('ver').textContent = 'Ver.' + PIN.VERSION;
+$('url').value = new URL('overlay.html', location.href.split(/[?#]/)[0]).href;
+$('btnCopy').onclick = () => { $('url').select(); document.execCommand('copy'); toast('コピーしました'); };
+armHide(); send(); drawLive(); drawHistory(); drawSettings();
+</script>
+</body>
+</html>
