@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<!--
+  Copyright (c) 2026 moo6gg. All Rights Reserved.
+  Special thanks Sinonocco.
+  Free for personal and commercial use.
+  Unauthorized redistribution and resale are prohibited,
+  except as permitted by the GitHub Terms of Service.
+  Provided "AS IS" without warranty.
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌾</text></svg>">
+<title>🌾 コメのっこ かんたん導入</title>
+<meta name="description" content="YouTubeのコメントを配信画面で盛り上げるOBS用ドック。インストールなしで使えます。">
+<style>
+  :root { --bg: #fbf6e9; --paper: #fff; --ink: #3a2f1c; --sub: #76684e; --line: #e6d9ba; --gold: #a86f00; --rice: #f3c64a; --obs: #1f2029; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.75 "Hiragino Maru Gothic ProN", "BIZ UDPGothic", "Yu Gothic UI", Meiryo, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 56px; }
+  h1 { font-size: clamp(28px, 6vw, 40px); line-height: 1.3; margin: 0; }
+  .lead { margin: 6px 0 0; color: var(--sub); }
+  .pc { margin: 14px 0 0; font-size: 14px; }
+  section { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 22px 24px 24px; margin-top: 22px; }
+  h2 { font-size: 20px; line-height: 1.4; margin: 0 0 8px; display: flex; gap: 10px; align-items: center; }
+  h2 b { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--rice); display: grid; place-items: center; font-size: 17px; }
+  p { margin: 8px 0; }
+  ol { margin: 10px 0; padding-left: 1.5em; }
+  li { margin: 5px 0; }
+  .small { font-size: 14px; color: var(--sub); }
+  a { color: var(--gold); }
+  :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+  #drag { display: flex; align-items: center; gap: 16px; margin: 16px 0; padding: 20px 22px; border: 3px dashed var(--gold); border-radius: 16px; background: #fff6d8; color: var(--ink); text-decoration: none; cursor: grab; user-select: none; }
+  #drag:hover { background: #ffefbd; }
+  #drag:active { cursor: grabbing; }
+  #drag .ico { font-size: 44px; line-height: 1; }
+  #drag strong { display: block; font-size: 19px; line-height: 1.4; }
+  #drag span span { font-size: 14px; color: var(--sub); }
+
+  .copy { display: flex; gap: 8px; margin: 12px 0; }
+  .copy input { flex: 1; min-width: 0; font: 14px ui-monospace, Consolas, monospace; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fdfaf1; color: var(--ink); }
+  button { font: inherit; font-weight: 700; color: #fff; background: #8f5e00; border: 0; border-radius: 10px; padding: 8px 18px; cursor: pointer; white-space: nowrap; }
+  button:hover { background: #754d00; }
+
+  /* OBSの「カスタムブラウザドック」画面の図 */
+  .dlg { margin: 14px 0 4px; border-radius: 10px; overflow: hidden; background: var(--obs); color: #e9e9f1; font: 13px/1.5 system-ui, "Yu Gothic UI", sans-serif; }
+  .dlg div { padding: 7px 12px; }
+  .dlg .bar { background: #15161d; }
+  .dlg .r { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr; gap: 8px; }
+  .dlg .r span { background: #2f313f; border-radius: 4px; padding: 5px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dlg .r.h span { background: none; padding: 0 9px; color: #a3a5b8; }
+  .dlg .end { text-align: right; }
+  .dlg .end i { font-style: normal; background: #3f61b5; border-radius: 4px; padding: 5px 18px; display: inline-block; }
+  figcaption { font-size: 13px; color: var(--sub); }
+  figure { margin: 0; }
+  .lamp { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #2fae69; vertical-align: -1px; }
+  details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+  summary { cursor: pointer; font-weight: 700; }
+  footer { margin-top: 28px; font-size: 13px; color: var(--sub); text-align: center; }
+  @media (max-width: 560px) { section { padding: 18px 16px; } .copy { flex-direction: column; } #drag { padding: 16px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>🌾 コメのっこ</h1>
+  <p class="lead">YouTubeのコメントを配信画面で盛り上げる、OBS用のドックです。映像に入るので、アーカイブで見る人にも伝わります。</p>
+  <p class="pc">インストールはいりません。OBSが入っているパソコンで、このページを開いて進めてください。</p>
+
+  <section>
+    <h2><b>1</b>配信画面を入れる</h2>
+    <p>OBSを開いて、使うシーンを選びます。次に、下のカードをOBSの画面までドラッグして放します。</p>
+    <a id="drag" href="overlay.html" draggable="true">
+      <span class="ico" aria-hidden="true">🌾</span>
+      <span><strong>これをOBSへドラッグ</strong><span>コメのっこ 配信画面（大きさは自動で合います）</span></span>
+    </a>
+    <p>確認の画面が出たら「はい」を押します。ソースの一覧に「コメのっこ 配信画面」が増えれば完了です。</p>
+    <details>
+      <summary>ドラッグで入らないとき</summary>
+      <p>OBSを「管理者として実行」していると、Windowsの仕組みでドラッグを受け取れません。ふつうに開き直すか、次の方法で入れてください。</p>
+      <ol>
+        <li>下のURLをコピーします。</li>
+        <li>OBSの「ソース」の「＋」から「ブラウザ」を選びます。</li>
+        <li>URLを貼り、幅と高さをキャンバスと同じ（例 1920×1080）にします。</li>
+      </ol>
+      <div class="copy"><input id="ovUrl" readonly aria-label="配信画面のURL"><button data-copy="ovUrl">URLをコピー</button></div>
+    </details>
+  </section>
+
+  <section>
+    <h2><b>2</b>ドックを入れる</h2>
+    <p>ドックは、コメントを貼って操作する小さな画面です。</p>
+    <div class="copy"><input id="dockUrl" readonly aria-label="ドックのURL"><button data-copy="dockUrl">URLをコピー</button></div>
+    <ol>
+      <li>OBSの上のメニューから「ドック」→「カスタムブラウザドック…」を開きます。</li>
+      <li>下の図のように、名前を入れてURLを貼ります。</li>
+      <li>「適用」を押すと、ドックが開きます。好きな場所に動かしてください。</li>
+    </ol>
+    <figure>
+      <div class="dlg" aria-hidden="true">
+        <div class="bar">カスタムブラウザドック</div>
+        <div class="r h"><span>ドック名</span><span>URL</span></div>
+        <div class="r"><span>コメのっこ</span><span id="figUrl"></span></div>
+        <div class="end"><i>適用</i></div>
+      </div>
+      <figcaption>入力のイメージ（OBSの版によって見た目は少し違います）</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2><b>3</b>試してみる</h2>
+    <p>ドック左上のランプが緑 <span class="lamp" role="img" aria-label="緑のランプ"></span> なら、配信画面とつながっています。</p>
+    <ol>
+      <li>YouTubeのチャット欄で、コメントを名前から終わりまで選んでコピーします（Ctrl+C）。</li>
+      <li>コメのっこのドックをクリックして貼ります（Ctrl+V）。</li>
+      <li>「📍 晒し上」を押すと、配信画面に出ます。「外す」で消えます。</li>
+    </ol>
+    <p class="small">ランプが赤いときは、手順1のソースが今のシーンにあるか、目のマークで隠していないかを確かめてください。</p>
+  </section>
+
+  <footer>Copyright © 2026 moo6gg All Rights Reserved.<br>Special thanks しののっこの皆さん</footer>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+// このページと同じ場所のURLを使う（公開先が変わっても、ドックと配信画面の場所がずれない）
+const base = location.href.split(/[?#]/)[0];
+const overlay = new URL('overlay.html', base).href, dock = new URL('dock.html', base).href;
+$('ovUrl').value = overlay; $('dockUrl').value = dock; $('figUrl').textContent = dock;
+
+/* OBSは、ドロップされたURLの layer-name をソースの名前にして、URLから取り除く。
+ * layer-width / layer-height は付けない（付けなければキャンバスと同じ大きさになる） */
+const drag = $('drag');
+drag.href = overlay + '?layer-name=' + encodeURIComponent('コメのっこ 配信画面');
+drag.addEventListener('dragstart', e => {
+  e.dataTransfer.setData('text/uri-list', drag.href);
+  e.dataTransfer.effectAllowed = 'copyLink';
+  e.dataTransfer.setDragImage(drag, 40, 40);
+});
+drag.addEventListener('click', e => e.preventDefault());
+
+document.querySelectorAll('[data-copy]').forEach(b => {
+  const label = b.textContent;
+  b.addEventListener('click', async () => {
+    const input = $(b.dataset.copy);
+    let ok = true;
+    try { await navigator.clipboard.writeText(input.value); }
+    catch (e) { input.select(); ok = document.execCommand('copy'); }
+    b.textContent = ok ? 'コピーしました' : 'Ctrl+Cでコピー';
+    setTimeout(() => { b.textContent = label; }, 2000);
+  });
+});
+</script>
+</body>
+</html>

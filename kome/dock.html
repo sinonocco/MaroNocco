@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<!--
+  Copyright (c) 2026 moo6gg. All Rights Reserved.
+  Special thanks Sinonocco.
+  Free for personal and commercial use.
+  Unauthorized redistribution and resale are prohibited,
+  except as permitted by the GitHub Terms of Service.
+  Provided "AS IS" without warranty.
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>コメのっこ 操作ドック</title>
+<style>
+  :root { --bg: #1f2029; --panel: #2a2b37; --line: #3b3d4d; --text: #e9e9f1; --sub: #a3a5b8; --accent: #ffd76a; --ok: #4fd18b; --ng: #ff3b4f; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; padding: 6px 8px 8px; min-width: 240px; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  button, select, input { font: inherit; color: inherit; }
+  button { background: #3a3c4c; border: 1px solid #4a4c60; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #474a5e; }
+  button:disabled { opacity: .4; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  h1 { font-size: 14px; margin: 0; }
+  h1 small, .note { color: var(--sub); font-size: 11px; font-weight: 400; }
+  .note { margin: 6px 0 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #ff5d6c; }
+  .dot.on { background: var(--ok); }
+  .card, details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin-bottom: 8px; }
+  summary { cursor: pointer; font-weight: 700; font-size: 12px; }
+  #warn { background: #4a3d12; border-color: #c9a227; color: #ffe9a3; font-size: 12px; }
+  #warn div { display: flex; gap: 4px; margin: 5px 0; }
+  .in { background: #15161d; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; width: 100%; min-width: 0; }
+  #warn button { white-space: nowrap; padding: 3px 8px; }
+
+  .live { border: 2px solid var(--line); }
+  .live.on { border-color: var(--ng); }
+  .liveHead { display: flex; align-items: center; font-size: 12px; font-weight: 700; color: var(--sub); }
+  .live.on .liveHead { color: #ff8b97; }
+  .liveHead button { margin-left: auto; }
+  .who { color: var(--accent); font-size: 11px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .emoji { height: 1.4em; vertical-align: -.3em; }
+
+  label.f { display: block; font-size: 11px; color: var(--sub); margin-bottom: 6px; }
+  #dBody { min-height: 58px; max-height: 160px; overflow-y: auto; color: var(--text); font-size: 13px; }
+  #dBody:empty::before { content: attr(data-ph); color: var(--sub); }
+  .row { display: flex; gap: 6px; }
+  #fx { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; }
+  #fx button { font-weight: 700; background: #8a6a12; border-color: #b98f1e; }
+  #fx button:hover:not(:disabled) { background: #a07c18; }
+  .check { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 7px; cursor: pointer; }
+  .field { display: grid; grid-template-columns: 84px 1fr 44px; align-items: center; gap: 6px; margin-top: 7px; font-size: 12px; }
+  .field select { grid-column: 2 / 4; background: #3a3c4c; border: 1px solid #4a4c60; border-radius: 6px; padding: 3px; }
+  .field input { width: 100%; accent-color: var(--accent); }
+  .field output { text-align: right; color: var(--sub); font-size: 11px; }
+
+  #hist { margin-top: 4px; max-height: 260px; overflow-y: auto; }
+  .h { display: flex; gap: 6px; align-items: center; border-top: 1px solid var(--line); padding: 6px 0; }
+  .h > div { flex: 1; min-width: 0; font-size: 12px; }
+  .h button { padding: 3px 8px; font-size: 11px; flex: none; }
+  #toast { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: 90%; background: #000d; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  body.drag { outline: 3px dashed var(--accent); outline-offset: -4px; }
+</style>
+</head>
+<body>
+<header><span id="dot" class="dot" title="配信画面との接続"></span><h1>🌾 コメのっこ <small id="ver"></small></h1></header>
+
+<div id="warn" class="card" hidden>
+  ⚠ 配信画面用のURLをOBSのシーンに追加してください。
+  <div><input id="url" class="in" readonly><button id="btnCopy">URLをコピー</button></div>
+  ソースの「＋」→「ブラウザ」に貼ります（幅と高さはOBSのキャンバスと同じ、例 1920×1080）
+</div>
+
+<div id="lives"></div>
+
+<div class="card">
+  <label class="f">名前<input id="dName" class="in" style="color:var(--text)" autocomplete="off"></label>
+  <div class="f" style="font-size:11px;color:var(--sub)">コメント</div>
+  <div id="dBody" class="in msg" contenteditable="true" role="textbox" aria-label="コメント" data-ph="チャット欄でコメントを選んで Ctrl+C、ここをクリックして Ctrl+V"></div>
+  <div class="row" style="margin-top:6px"><div id="fx"></div><button id="btnClear">消す</button></div>
+  <label class="check"><input type="checkbox" id="instant"> 貼り付けたらすぐ出す</label>
+</div>
+
+<details open>
+  <summary>出したコメント <span id="hCount"></span></summary>
+  <div id="hist"></div>
+  <button id="btnHClear" style="margin-top:6px;font-size:11px">履歴をすべて消す</button>
+</details>
+
+<details data-fx="sarashi">
+  <summary>📍 晒し上の設定</summary>
+  <div class="field"><span>場所</span><select data-key="pos">
+    <option value="top-left">左上</option><option value="top-center">上</option><option value="top-right">右上</option>
+    <option value="bottom-left">左下</option><option value="bottom-center">下</option><option value="bottom-right">右下</option></select></div>
+  <div class="field"><span>色</span><select data-key="theme"><option value="dark">黒</option><option value="light">白</option><option value="pink">ピンク</option></select></div>
+  <div class="field"><span>文字の大きさ</span><input type="range" data-key="size" min="2" max="9" step="0.5"><output data-unit=""></output></div>
+  <div class="field"><span>幅の上限</span><input type="range" data-key="width" min="20" max="94" step="1"><output data-unit="%"></output></div>
+  <div class="field"><span>消えるまで</span><select data-key="hideSec"><option value="0">外すまで出したまま</option><option value="15">15秒</option><option value="30">30秒</option><option value="60">1分</option><option value="180">3分</option><option value="300">5分</option></select></div>
+  <label class="check"><input type="checkbox" data-key="showName"> 名前を出す</label>
+  <label class="check"><input type="checkbox" data-key="showIcon"> アイコンを出す（コピーに含まれるとき）</label>
+</details>
+<p class="note">コメントと設定はOBSの中にだけ保存され、どこにも送信しません。</p>
+<div id="toast" role="status"></div>
+
+<script>document.write('<script src="common.js?t=' + Date.now() + '"><\/script>');</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const ch = new BroadcastChannel(KOME.CH);
+const settings = komeSettings(komeLoad(localStorage, KOME.SETTINGS_KEY, null));
+let history_ = komeLoad(localStorage, KOME.HISTORY_KEY, []);
+// 今出しているコメント（演出ごとに1件）。sessionStorage なので、ドックの再読み込みでは残り、OBSを開き直したら前回の分は出ない
+const live = komeLoad(sessionStorage, KOME.LIVE_KEY, {});
+const FIRST = Object.keys(KOME_FX)[0];      // Enter で出す演出
+let extra = { icon: '', amount: '' };       // 入力欄に出さない情報（アイコンと金額）
+let lastSeen = 0, toastTimer = 0;
+const hideTimers = {};
+const started = Date.now();
+
+function toast(t) {
+  $('toast').textContent = t; $('toast').classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2500);
+}
+const send = () => ch.postMessage({ type: 'state', live, settings });
+
+/* ---------------- 出す・外す（id は演出の種類） ---------------- */
+const fxName = id => KOME_FX[id].emoji + ' ' + KOME_FX[id].label;
+function setLive(id, c) {
+  live[id] = c && { ...c, key: Date.now() + '-' + Math.random(), at: Date.now() };
+  komeSave(sessionStorage, KOME.LIVE_KEY, live);
+  armHide(id); send(); drawLive();
+}
+function armHide(id) {
+  clearTimeout(hideTimers[id]);
+  const c = live[id], sec = settings[id].hideSec;
+  if (c && sec) hideTimers[id] = setTimeout(() => setLive(id, null), Math.max(0, c.at + sec * 1000 - Date.now()));
+}
+function showDraft(id) {
+  const parts = komeParts($('dBody'));
+  if (!parts.length) return toast('コメントを貼り付けてください');
+  const c = { name: $('dName').value.trim(), ...extra, parts };
+  setLive(id, c);
+  const same = h => h.name === c.name && komeText(h.parts) === komeText(c.parts);
+  history_ = [c, ...history_.filter(h => !same(h))].slice(0, KOME.HISTORY_MAX);
+  saveHistory();
+  clearDraft();
+}
+function clearDraft() {
+  $('dName').value = ''; $('dBody').replaceChildren(); extra = { icon: '', amount: '' };
+}
+function drawLive() {
+  $('lives').replaceChildren(...Object.keys(KOME_FX).map(id => {
+    const c = live[id], box = document.createElement('div'), head = document.createElement('div'), title = document.createElement('span');
+    box.className = 'card live' + (c ? ' on' : ''); box.dataset.fx = id; head.className = 'liveHead';
+    title.textContent = c ? `● ${fxName(id)} 表示中` : `${fxName(id)}：出していません`;
+    head.append(title); box.append(head);
+    if (c) {
+      const off = document.createElement('button'), who = document.createElement('div'), msg = document.createElement('div');
+      off.textContent = '外す'; off.onclick = () => setLive(id, null); head.append(off);
+      who.className = 'who'; who.textContent = c.name; msg.className = 'msg'; komeRender(msg, c.parts);
+      box.append(who, msg);
+    }
+    return box;
+  }));
+}
+
+/* ---------------- 履歴 ---------------- */
+function saveHistory() { komeSave(localStorage, KOME.HISTORY_KEY, history_); drawHistory(); }
+function drawHistory() {
+  $('hCount').textContent = history_.length ? `(${history_.length})` : '';
+  $('btnHClear').hidden = !history_.length;
+  $('hist').replaceChildren(...history_.map(h => {
+    const row = document.createElement('div'); row.className = 'h';
+    const box = document.createElement('div'), who = document.createElement('div'), msg = document.createElement('div');
+    who.className = 'who'; who.textContent = h.name; msg.className = 'msg'; komeRender(msg, h.parts);
+    box.append(who, msg);
+    const again = Object.keys(KOME_FX).map(id => {
+      const b = document.createElement('button');
+      b.textContent = KOME_FX[id].emoji; b.title = `もう一度 ${KOME_FX[id].label}`; b.setAttribute('aria-label', b.title);
+      b.onclick = () => setLive(id, h);
+      return b;
+    });
+    const del = document.createElement('button'); del.textContent = '×'; del.title = '履歴から消す';
+    del.onclick = () => { history_ = history_.filter(x => x !== h); saveHistory(); };
+    row.append(box, ...again, del);
+    return row;
+  }));
+  if (!history_.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = '出したコメントがここに残り、もう一度出せます。'; $('hist').append(p); }
+}
+
+/* ---------------- 貼り付け・ドロップ ---------------- */
+function take(data) {
+  const c = komeParse(data.getData('text/html'), data.getData('text/plain'));
+  if (!c || (!c.name && !c.parts.length)) return toast('文字が見つかりませんでした');
+  // 名前だけ・本文だけのコピーなら、もう片方の入力は残す
+  if (c.name && c.parts.length) clearDraft();
+  if (c.name) { $('dName').value = c.name; extra = { icon: c.icon, amount: c.amount }; }
+  if (c.parts.length) komeRender($('dBody'), c.parts);
+  if (c.many) toast('複数選ばれていたので、最初の1件を取り込みました');
+  if (settings.instant && c.parts.length) showDraft(FIRST);
+  else $('fx').firstChild.focus();         // そのまま Enter で出せる
+}
+document.addEventListener('paste', e => {
+  if (e.target === $('dName')) return;      // 名前欄はふつうの貼り付け
+  e.preventDefault(); take(e.clipboardData);
+});
+document.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drag'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drag'); });
+document.addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drag'); take(e.dataTransfer); });
+
+for (const id of ['dName', 'dBody']) $(id).addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); showDraft(FIRST); }
+});
+$('btnClear').onclick = clearDraft;
+$('btnHClear').onclick = () => {
+  const b = $('btnHClear');
+  if (!b.dataset.sure) {                    // 間違えて消さないよう2回押す
+    b.dataset.sure = '1'; b.textContent = 'もう一度押すと消えます';
+    setTimeout(() => { delete b.dataset.sure; b.textContent = '履歴をすべて消す'; }, 3000);
+    return;
+  }
+  history_ = []; saveHistory();
+};
+
+/* ---------------- 設定 ---------------- */
+function bindSetting(el, obj, key, after) {
+  const box = el.type === 'checkbox', num = typeof obj[key] === 'number', out = el.parentElement.querySelector('output');
+  const draw = () => { if (out) out.textContent = obj[key] + out.dataset.unit; };
+  if (box) el.checked = obj[key]; else el.value = obj[key];
+  draw();
+  el.addEventListener('input', () => {
+    obj[key] = box ? el.checked : num ? Number(el.value) : el.value;
+    komeSave(localStorage, KOME.SETTINGS_KEY, settings);
+    draw(); if (after) after(); send();
+  });
+}
+bindSetting($('instant'), settings, 'instant');
+document.querySelectorAll('details[data-fx] [data-key]').forEach(el => {
+  const id = el.closest('details').dataset.fx, key = el.dataset.key;
+  bindSetting(el, settings[id], key, key === 'hideSec' ? () => armHide(id) : null);
+});
+
+/* ---------------- 配信画面とのつながり ---------------- */
+ch.onmessage = e => {
+  const t = (e.data || {}).type;
+  if (t === 'hello') send();
+  if (t === 'hello' || t === 'here') { lastSeen = Date.now(); drawConn(); }
+};
+function drawConn() {
+  const on = Date.now() - lastSeen < 5000;
+  $('dot').classList.toggle('on', on);
+  $('warn').hidden = on || Date.now() - started < 3000;
+}
+setInterval(() => { send(); drawConn(); }, 2000);
+
+$('ver').textContent = 'Ver.' + KOME.VERSION;
+$('url').value = new URL('overlay.html', location.href.split(/[?#]/)[0]).href;
+$('btnCopy').onclick = () => { $('url').select(); document.execCommand('copy'); toast('コピーしました'); };
+for (const id in KOME_FX) {
+  const b = document.createElement('button');
+  b.textContent = fxName(id) + (id === FIRST ? '（Enter）' : '');
+  b.onclick = () => showDraft(id);
+  $('fx').append(b);
+  armHide(id);
+}
+send(); drawLive(); drawHistory();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+// コメのっこ専用の公開設定（https://komenocco.sinonocco.workers.dev/）
+// Cloudflare 側で「ルートディレクトリ」を kome にすると、この設定が使われます
+{
+  "name": "komenocco",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./"
+  }
+}

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!--
+  Copyright (c) 2026 moo6gg. All Rights Reserved.
+  Special thanks Sinonocco.
+  Free for personal and commercial use.
+  Unauthorized redistribution and resale are prohibited,
+  except as permitted by the GitHub Terms of Service.
+  Provided "AS IS" without warranty.
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>コメのっこ 配信画面</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<script>document.write('<script src="common.js?t=' + Date.now() + '"><\/script>');</script>
+<script>
+// 演出の画面側（KOME_FX にあるものを fx/<id>.js から読む）
+const komeStage = {};
+for (const id in KOME_FX) document.write('<script src="fx/' + id + '.js?t=' + Date.now() + '"><\/script>');
+</script>
+<script>
+'use strict';
+const ch = new BroadcastChannel(KOME.CH);
+ch.onmessage = e => {
+  const m = e.data || {};
+  if (m.type !== 'state') return;
+  const settings = komeSettings(m.settings);
+  for (const id in komeStage) {
+    komeStage[id].apply(settings[id]);
+    komeStage[id].show((m.live || {})[id] || null);
+  }
+  ch.postMessage({ type: 'here' });
+};
+ch.postMessage({ type: 'hello' });     // ドックに今の状態を聞く（シーン切り替えで読み込み直されたときの復帰）
+</script>
+</body>
+</html>
